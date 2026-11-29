@@ -2341,7 +2341,21 @@ function render() {
   persoBoot();
   setTimeout(() => camsBanner(main, rt), 0);
   setTimeout(() => launchBanner(main, rt), 0);
-  if (rt.page === 'planning') { renderPlanning(main); return; }
+  if (rt.page === 'planning') {
+    try { renderPlanning(main); } catch (e) {
+      // Dernier filet : jamais de page blanche. Message clair + grille simple du jour si possible.
+      console.error('[Planning] page', e);
+      let grid = '';
+      try { const wk = planWeekKey(), W = weekOf(wk), d = planDay(wk); if (W) { const ms = activeModels().filter(m => modelActiveOn(m, addDaysIso(wk, d)) || PLAN_SHIFTS.some((_, s) => (W.cells[cellKey(d, s, m.id)] || []).length));
+        grid = planGridBasic(W, d, PLAN_GROUPS.map(g => ({g, ms: ms.filter(m => m.group === g.id)})).filter(x => x.ms.length)); } } catch (e2) { console.error('[Planning] secours', e2); }
+      main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning</span></h1></div>
+        <section class="panel" style="border:1px solid var(--red)"><strong style="color:var(--red)">⚠ Le planning complet n’a pas pu s’afficher.</strong>
+        <p class="hint" style="margin:6px 0 10px">Voici le planning du jour en version simple, les cases restent modifiables. Prévenez la Direction. Détail : ${esc(String(e && e.message || e))}</p>
+        <button class="btn" type="button" onclick="location.reload()">Recharger la page</button></section>${grid}`;
+      if (grid) { const wk = planWeekKey(); main.querySelectorAll('[data-cell]').forEach(td => td.addEventListener('click', () => editCell(wk, td.dataset.cell))); }
+    }
+    return;
+  }
   if (rt.page === 'suivi') { renderSuivi(main); return; }
   if (rt.page === 'cams') { renderCams(main); return; }
   if (rt.page === 'coaching') { renderCoaching(main); return; }
@@ -4606,8 +4620,25 @@ function onbBannerHTML() {
   return `<span class="onb-dot"></span><span>${a.length ? `Aujourd’hui : ${a.join(' · ')}` : ''}${a.length && b.length ? '<br>' : ''}${b.length ? `Attention, ${b.join(' · ')}` : ''}</span>`;
 }
 
+/* Filet de sécurité : un bug dans un encadré ne doit jamais faire disparaître le planning.
+   L'encadré fautif affiche un avertissement, le reste de la page fonctionne. */
+function planSafe(what, fn, fb) {
+  try { return fn(); } catch (e) {
+    console.error(`[Planning] ${what}`, e);
+    if (typeof fb === 'function') { try { return fb(); } catch (e2) { console.error(`[Planning] ${what} (secours)`, e2); } }
+    return `<section class="panel" style="border:1px solid var(--red);padding:10px 14px"><strong style="color:var(--red)">⚠ ${esc(what)} : affichage impossible pour l’instant.</strong> <span class="hint">Le reste du planning fonctionne normalement. Prévenez la Direction.</span></section>`;
+  }
+}
+// Grille de secours : prénoms seulement, cases toujours cliquables pour les modifier
+function planGridBasic(W, d, groupsShown) {
+  return `<section class="panel" style="padding:12px"><p class="hint" style="margin:0 0 8px;color:var(--red)">⚠ Planning affiché en mode simplifié (un détail n’a pas pu s’afficher). Les cases restent modifiables.</p>
+    <div class="tbl-wrap pgrid-wrap" style="max-height:none"><table class="pgrid"><thead><tr><th class="sh">${PLAN_DAYS_LONG[d]}</th>${groupsShown.map(x => x.ms.map(m => `<th class="pm" style="box-shadow:inset 0 3px 0 ${x.g.color}">${esc(m.backup ? modelLabel(m) : m.name)}</th>`).join('')).join('')}</tr></thead><tbody>
+    ${PLAN_SHIFTS.map((sh, s) => `<tr><th class="sh">${sh}</th>${groupsShown.map(x => x.ms.map(m => { const list = W.cells[cellKey(d, s, m.id)] || [];
+      return `<td class="pcell ${list.length ? '' : 'empty'}" data-cell="${cellKey(d, s, m.id)}" tabindex="0">${list.map(e => `<div>${esc(e.r ? `${e.r} (pour ${e.n})` : e.n)}${e.a ? ' <span class="muted">abs</span>' : ''}</div>`).join('')}</td>`; }).join('')).join('')}</tr>`).join('')}
+    </tbody></table></div></section>`;
+}
 function renderPlanning(main) {
-  onbCatchUp();
+  planSafe('Onboarding', () => onbCatchUp());
   const wk = planWeekKey(), W = weekOf(wk), d = planDay(wk);
   const models = activeModels();
   const allWeeks = [...new Set([...Object.keys(planState.weeks), thisMonday(), addDaysIso(thisMonday(), 7), wk])].sort().reverse();
@@ -4673,7 +4704,7 @@ function renderPlanning(main) {
   }
   const WC = weekCreators(wk);
   main.innerHTML = head + `<div class="stack">
-    ${dispatchMineHTML()}
+    ${planSafe('Dispatch', dispatchMineHTML)}
     <section class="panel plan-bar">
       <div class="ptabs" role="tablist">${PLAN_DAYS.map((x, i) => `<button type="button" role="tab" class="ptab ${i === d ? 'on' : ''}${addDaysIso(wk, i) === isoOf(new Date()) ? ' today' : ''}" data-day="${i}" aria-selected="${i === d}"><b>${x}${launchesOn(addDaysIso(wk, i)).length ? ' <span class="ptl" title="Lancement ce jour-là">🚀</span>' : ''}${bannersOnDay(addDaysIso(wk, i)).length ? ' <span class="ptl" title="Bannière ce jour-là">⚡</span>' : ''}</b><span>${parseDate(addDaysIso(wk, i)).toLocaleDateString('fr-FR', {day:'numeric', month:'short'})}</span></button>`).join('')}</div>
       <div class="pactions">
@@ -4688,7 +4719,7 @@ function renderPlanning(main) {
       <div class="plegend"><span><span class="pc new">Prénom</span> nouveau (${NEW_SHIFTS} premiers shifts)</span><span><span class="pc abs">Prénom</span> absent</span><span><span class="pc cut">Prénom</span> coupure de courant</span><span><span class="pc late">Prénom</span> retard</span><span><span class="offwrap"><span class="pc renf">Prénom</span><b class="rftag">RENFORT</b></span> renfort</span><span><span class="offwrap"><span class="pc">Prénom</span><b class="offtag">OFF</b></span> planifié sur son jour OFF</span><span><span class="pchip rep"><s>Prévu</s><span class="arr">→</span><span class="pc">Remplaçant</span></span> remplacement</span><span><span class="mover"><span class="pc">Prénom</span><b>6</b></span> plus de ${MODEL_MAX} modèles cette semaine</span>${planProfOn() ? '<span><span class="pdot g"></span><span class="pdot a"></span><span class="pdot r"></span>profil du chatteur, comme dans le suivi (survolez pour la raison)</span>' : ''}<span class="muted">Cliquez sur un prénom pour voir son profil et lui faire un feedback, sur le reste de la case pour la modifier.</span></div>
     </section>
     ${q ? `<section class="panel"><h2>Planning de « ${esc(planUI.q)} » · ${esc(planWeekLabel(wk))}</h2>${found.length ? `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Jour</th><th>Shift</th><th>Modèle</th><th>Statut</th></tr></thead><tbody>${found.map(x => `<tr><td>${PLAN_DAYS_LONG[x.dd]} ${parseDate(addDaysIso(wk, x.dd)).toLocaleDateString('fr-FR', {day:'numeric', month:'short'})}</td><td>${PLAN_SHIFTS[x.s]}</td><td>${esc(modelLabel(x.m))}</td><td>${x.e.r ? `remplacé(e) par ${esc(x.e.r)}` : x.e.a ? '<span class="sc-lo">absent</span>' : x.e.c ? '<span class="pc cut">coupure de courant</span>' : x.e.l ? '<span class="pc late">retard</span>' : 'prévu'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint" style="margin:0">Aucun shift trouvé cette semaine.</p>'}</section>` : ''}
-    ${(() => {
+    ${planSafe('Rappels du jour (reste à planifier, absences, OFF)', () => {
       // Rappels du jour rangés par shift : Reste à planifier (rouge, le plus urgent), Absences demandées (violet), OFF (gris).
       // Shift d'un chatter = son shift habituel (liste Jours OFF) ; sans shift renseigné : ligne « Shift habituel non renseigné ».
       const R = nameResolver(), date = addDaysIso(wk, d), DL = PLAN_DAYS_LONG[d].toLowerCase(), NS = PLAN_SHIFTS.length;
@@ -4731,8 +4762,8 @@ function renderPlanning(main) {
         : `<div class="unplan ok" style="margin-bottom:10px"><span>✓ Tous les chatters de l'équipe sont planifiés ou OFF ce ${DL}.</span>${noRoster ? ' <span class="muted">Remplissez l’onglet « Jours OFF / Base chatters » pour que toute l’équipe soit vérifiée.</span>' : ''}</div>`;
       return `<section class="panel offbar">${head}<div class="dsh-g">${Array.from({length: NS}, (_, s) => cell(s)).join('')}</div>${showNR ? cell(NS) : ''}
         <div class="dsh-lg"><span class="lg rp">Reste à planifier</span><span class="lg ab">Absence demandée</span><span class="lg of">Jour OFF</span><span style="margin-left:auto"><span class="pft mym">MYM</span> <span class="pft of">OF</span> <span class="pft u">?</span> plateforme</span></div></section>`;
-    })()}
-    <section class="panel" style="padding:12px">
+    })}
+    ${planSafe('Grille du planning', () => `<section class="panel" style="padding:12px">
       <div class="tbl-wrap pgrid-wrap" style="max-height:none"><table class="pgrid"><thead>
         <tr><th class="sh"></th>${groupsShown.map(x => `<th colspan="${x.ms.length}" class="pg" style="background:${x.g.color};color:${x.g.ink}">${esc(x.g.label)}</th>`).join('')}</tr>
         <tr><th class="sh">${PLAN_DAYS_LONG[d]}</th>${groupsShown.map(x => x.ms.map(m => { const la = launchesOn(dayDate).find(L => L.model === m.id), bn = bannersOnDay(dayDate, m.id)[0], wp = weekPromoFor(wk, m.id);
@@ -4747,12 +4778,12 @@ function renderPlanning(main) {
           return `<td class="pcell ${hit ? 'hit' : ''} ${list.length ? '' : 'empty'}${m.backup ? ' pbackup-c' : bn ? ' pbanner-c' : la ? ' plaunch-c' : wp ? ' ppromo-c' : ''}" data-cell="${cellKey(d, s, m.id)}" tabindex="0" title="${esc(modelLabel(m))} · ${PLAN_DAYS_LONG[d]} ${sh}">${list.map(e => chipHTML(e, wk, d, s, hl, ov)).join('') || '<span class="plus">+</span>'}</td>`;
         }).join('')).join('')}</tr>`).join('')}
       </tbody></table></div>
-    </section>
-    ${dispersionHTML(wk, WC)}
+    </section>`, () => planGridBasic(W, d, groupsShown))}
+    ${planSafe('Dispersion', () => dispersionHTML(wk, WC))}
     <section class="panel"><h2>Notes du ${PLAN_DAYS_LONG[d].toLowerCase()}</h2><textarea id="p-note" rows="4" placeholder="Retards, absences, problèmes de connexion…">${esc(note)}</textarea><p class="hint" style="margin:6px 0 0;font-size:12px">Enregistré automatiquement et visible par toute l'équipe.</p></section>
-    ${launchesHTML()}
-    ${promosHTML()}
-    ${planModelsHTML(wk, d)}
+    ${planSafe('Lancements', launchesHTML)}
+    ${planSafe('Promos', promosHTML)}
+    ${planSafe('Modèles du planning', () => planModelsHTML(wk, d))}
   </div>`;
   bindPlanningHead(main, wk);
   main.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { planUI.day = +b.dataset.day; render(); }));
@@ -4776,9 +4807,9 @@ function renderPlanning(main) {
   main.querySelectorAll('[data-ign]').forEach(b => b.addEventListener('click', () => chatterLeave(b.dataset.ignn, b.dataset.ign, 'remind')));
   document.getElementById('p-xls')?.addEventListener('click', () => importExcelModal(wk));
   main.querySelectorAll('[data-dispq]').forEach(b => b.addEventListener('click', () => { planUI.q = b.dataset.dispq; render(); window.scrollTo(0, 0); }));
-  bindPlanModels(wk, d);
-  bindLaunches(main);
-  bindPromos(main);
+  planSafe('Modèles du planning', () => bindPlanModels(wk, d));
+  planSafe('Lancements', () => bindLaunches(main));
+  planSafe('Promos', () => bindPromos(main));
   document.getElementById('p-addm').addEventListener('click', () => addModelModal(dayDate));
 }
 /* ---------- Import d'un planning Excel (format de l'agence : un onglet par semaine) ---------- */
