@@ -117,7 +117,11 @@ input[type=number]{width:100%}
 .stats-auto{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--line-soft);overflow:hidden}
 .stats-auto .stat{background:var(--surface);border:0!important}
 /* Grade glyphs */
-.gS{color:#FF7A45} .gA{color:var(--green)} .gB{color:var(--blue)} .gC{color:var(--orange)} .gD{color:var(--red)}
+.gS{color:#FF7A45} .gA{color:var(--green)} .gB{color:var(--blue)} .gC{color:var(--orange)} .gD{color:#fb923c} .gE{color:var(--red)} .gN{color:#38bdf8}
+.badge.E{border-color:rgba(239,68,68,.6);background:rgba(239,68,68,.14)} .badge.N{width:auto;padding:0 6px;font-size:10.5px;font-family:var(--ui);font-weight:800;letter-spacing:.3px;border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.1)}
+.plet{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;padding:0 3px;margin-right:4px;border-radius:4px;font-size:10px;font-weight:900;line-height:1;vertical-align:1px;flex:none;color:#0b0b0f}.plet.S{background:#FF7A45}.plet.A{background:#45D08F}.plet.B{background:#A08CFF}.plet.C{background:#F2A43C}.plet.D{background:#fb923c}.plet.E{background:#ef4444;color:#fff}.plet.N{background:#38bdf8;font-size:8.5px}
+.pal-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.pal-k>span{border-radius:12px;padding:8px 10px;background:rgba(255,255,255,.04);border:1px solid var(--line-soft)}.pal-k small{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:800;margin-bottom:3px}.pal-k b{font-size:16px}.pal-k em{display:block;font-style:normal;font-size:11.5px;color:var(--muted)}.pal-k .ok b{color:#4ade80}.pal-k .ko b{color:#f87171}.pal-k .mid b{color:#fbbf24}
+.pal-lev{border-radius:12px;padding:10px 12px;background:rgba(250,204,21,.07);border:1px solid rgba(250,204,21,.4)}.pal-lev b{color:#facc15}.pal-lev ul{margin:6px 0 0;padding-left:18px}.pal-lev li{margin:2px 0}
 .badge{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;font-family:var(--display);font-weight:600;font-size:18px;background:var(--bg);border:1px solid var(--line)}
 .badge.S{border-color:var(--ember);background:rgba(238,91,69,.14);box-shadow:0 0 0 1px rgba(224,51,106,.2),0 0 14px rgba(238,91,69,.28)}
 .capnote{font-size:11px;color:var(--orange);margin-left:6px;white-space:nowrap}
@@ -1089,7 +1093,8 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 <!-- ============ MOTEUR : plateformes, notation, ASV, détection et validation (sans DOM) ============ -->
 <script id="engine">
 const RCA = (() => {
-  const GRADE_ORDER = ['S','A','B','C','D'];
+  // Depuis le 29/11/2026 : S à E = paliers unlock / golden (+ temps de réponse) ; N = nouveau (moins de 20 PPV envoyés).
+  const GRADE_ORDER = ['S','A','B','C','D','E','N'];
   const NAME_ALIASES = ['name','chatter','chatter name','username','user name','agent','operator','employes','employe','employee','employees','employee name','chatters','full name','nom','nom du chatter','operateur','pseudo'];
 
   /* ---------- Plateformes ----------
@@ -1224,7 +1229,75 @@ const RCA = (() => {
   }
   const worseOf = (a, b) => GRADE_ORDER[Math.max(GRADE_ORDER.indexOf(a), GRADE_ORDER.indexOf(b))];
 
-  // status : clé interne (Critical, Warning, At risk, Strong, On track), traduite à l'affichage.
+  /* ---------- Paliers (lettre du chatteur, depuis le 29/11/2026) ----------
+     Un chatteur est au palier dont il atteint les DEUX seuils (unlock / conversion MYM, et golden ratio).
+     E = urgent : unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %.
+     Temps de réponse (MYM) : de 5 à 10 min, une lettre de moins (jamais plus bas que D) ; au-delà de 10 min, D au maximum.
+     Moins de 20 PPV envoyés sur la période : pas de lettre, « NOUVEAU ». Le CA ne change pas la lettre. */
+  const PAL = {S: {u: 40, g: 4}, A: {u: 30, g: 3}, B: {u: 20, g: 2}, C: {u: 15, g: 1.5}};
+  const PAL_MIN_PPV = 20, PAL_REACT_WARN = 300, PAL_REACT_BAD = 600;
+  const PAL_BASE = {S: 85, A: 70, B: 55, C: 40, D: 25, E: 10, N: 0};
+  const PAL_INFO = {
+    S: ['Objectif atteint', `Unlock ${PAL.S.u} % et golden ${PAL.S.g} % ou plus.`],
+    A: ['Palier 2', `Unlock ${PAL.A.u} % et golden ${PAL.A.g} % ou plus.`],
+    B: ['Palier 1', `Unlock ${PAL.B.u} % et golden ${PAL.B.g} % ou plus.`],
+    C: ['Palier 0', `Unlock ${PAL.C.u} % et golden 1,5 % ou plus.`],
+    D: ['Sous le palier 0', 'Un des deux chiffres sous 15 % / 1,5 %.'],
+    E: ['Urgent', 'Unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %.'],
+    N: ['Nouveau', `NOUVEAU : moins de ${PAL_MIN_PPV} PPV envoyés sur la période, pas encore de lettre.`]
+  };
+  const PAL_LEVIERS = {
+    reactivite: ['Temps de réponse', ['Répondre en moins de 2 min 30.', 'Vider ses unread avant de prendre de nouvelles conversations.', 'Ne jamais laisser un fan seul après un refus.']],
+    process: ['Process d’envoi des scripts', ['Vérifier que le fan est dispo et seul avant de lancer un script.', 'Commencer par du sexting et chauffer le fan : jamais un PPV en premier.', 'Juste avant le premier PPV, le challenger (« t’es prêt à assumer ? »).', 'Ne jamais lancer un script à un fan qui dit qu’il n’est pas chaud.', 'Suivre le script dans l’ordre, sans sauter d’étape.']],
+    tropPPV: ['Moins de PPV, au bon moment', ['Envoyer moins de PPV, seulement quand le fan est chaud.', 'Lancer les scripts après du sexting, pas à froid.', 'Après un refus : photo cadeau, relance, puis reproposer.']],
+    plusPPV: ['Proposer plus de PPV', ['Prendre plus de risques : dès que le fan est chaud, envoyer.', 'Analyser le fan : « je suis au bureau, je m’ennuie » = on peut lui vendre quelque chose.', 'Se fixer un nombre de PPV par shift.']],
+    unlock: ['Mieux choisir le moment', ['Envoyer le PPV quand le fan est chaud, pas avant.', 'Plus de sexting entre deux PPV.', 'Après un refus : photo cadeau, relance, puis reproposer.']],
+    bases: ['Les bases du process', ['D’abord la qualité : fan dispo, le chauffer avant de proposer, suivre le script.', 'Ensuite seulement, augmenter le nombre de PPV.', 'Un seul levier à la fois.']],
+    prix: ['Monter les prix', ['Unlock très haut : les prix sont sans doute trop bas.', 'Monter les prix des PPV de fin de script.', 'Proposer plus souvent.']],
+    garder: ['Garder le niveau', ['Objectif atteint : garder ce rythme.', 'Montrer ses conversations aux autres chatteurs.']],
+    nouveau: [`NOUVEAU : moins de ${PAL_MIN_PPV} PPV envoyés`, ['Pas encore de lettre : trop peu de PPV envoyés sur la période.', 'Suivre le process d’envoi des scripts dès le départ.']],
+    nodata: ['Pas de chiffres', ['Unlock et golden absents de l’import.']]
+  };
+  const palLevier = key => ({key, title: PAL_LEVIERS[key][0], todo: PAL_LEVIERS[key][1]});
+  const palFmt = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  const palMin = sec => { const m = Math.floor(sec / 60), s = Math.round(sec % 60); return m ? `${m} min${s ? ' ' + String(s).padStart(2, '0') : ''}` : `${s} s`; };
+  function palierOf(row, P) {
+    const mym = P.id === 'mym';
+    const u = (mym ? row.conv : row.unlock) ?? null;
+    let g = row.golden ?? null;
+    if (g == null && mym && row.proposed != null && row.msgs > 0) g = row.proposed / row.msgs * 100;
+    const ppv = mym ? (row.proposed ?? null) : (row.golden != null && row.msgs != null ? row.golden * row.msgs / 100 : null);
+    const react = mym && row.react != null && row.react > 0 ? row.react : null;
+    const out = {u, g, ppv: ppv == null ? null : Math.round(ppv), react, alerts: [], next: null};
+    if (ppv != null && ppv < PAL_MIN_PPV) return {...out, letter: 'N', base: 'N', levier: palLevier('nouveau')};
+    if (u == null && g == null) return {...out, letter: 'N', base: 'N', nodata: true, levier: palLevier('nodata')};
+    const ok = t => (u == null || u >= t.u) && (g == null || g >= t.g);
+    const base = (u != null && u < 10) || (g != null && g < 0.7) || ((u ?? 99) < 15 && (g ?? 99) < 1.5) ? 'E' : ['S', 'A', 'B', 'C'].find(l => ok(PAL[l])) || 'D';
+    let letter = base;
+    if (react != null && react > PAL_REACT_BAD) { letter = worseOf(base, 'D'); out.alerts.push(`Temps de réponse de ${palMin(react)} : au-delà de 10 min, lettre D au maximum.`); }
+    else if (react != null && react > PAL_REACT_WARN) {
+      if (base !== 'E' && base !== 'D') letter = GRADE_ORDER[GRADE_ORDER.indexOf(base) + 1];
+      out.alerts.push(`Temps de réponse de ${palMin(react)} : entre 5 et 10 min, une lettre de moins. À noter dans le suivi.`);
+    }
+    if (base !== 'S') {
+      const nl = base === 'E' || base === 'D' ? 'C' : GRADE_ORDER[GRADE_ORDER.indexOf(base) - 1], t = PAL[nl];
+      out.next = {letter: nl, u: t.u, g: t.g, needU: u != null && u < t.u, needG: g != null && g < t.g};
+    }
+    let lk;
+    if (react != null && react > PAL_REACT_BAD) lk = 'reactivite';
+    else if (u != null && u < 10) lk = 'process';
+    else if (g != null && u != null && g >= 4 && u < 30) lk = 'tropPPV';
+    else if (g != null && u != null && u >= 40 && g < 3) lk = 'plusPPV';
+    else if (u != null && u > 60) lk = 'prix';
+    else if (base === 'S') lk = react != null && react > PAL_REACT_WARN ? 'reactivite' : 'garder';
+    else if (out.next.needU && out.next.needG) lk = 'bases';
+    else if (out.next.needU) lk = 'unlock';
+    else lk = 'plusPPV';
+    return {...out, letter, base, levier: palLevier(lk)};
+  }
+
+  // status : clé interne (Critical, Warning, At risk, Strong, On track, New), traduite à l'affichage.
+  // Le score pondéré des réglages (points) reste calculé pour information ; la lettre et le classement viennent des paliers.
   function scoreChatter(row, P, s) {
     const scores = {}, contrib = {};
     let total = 0;
@@ -1238,26 +1311,19 @@ const RCA = (() => {
       contrib[k.key] = scores[k.key] * W(k) * scale / 100;
       total += contrib[k.key];
     }
-    const final = r1(total);
-    const scoreGrade = gradeFor(final, s.grades);
-    const c = s.caps;
-    let cap = null, critical = false;
-    const warnings = [];
-    if (c && c.enabled && row[c.kpi] != null) {
-      const lab = P.kpi[c.kpi].label, v = row[c.kpi];
-      if (v < c.criticalBelow) { critical = true; cap = c.criticalCap; warnings.push(`${lab} critique : inférieur à ${fr(c.criticalBelow)} %`); }
-      else if (v < c.warnBelow) { cap = c.warnCap; warnings.push(`${lab} inférieur à ${fr(c.warnBelow)} %`); }
-    }
-    const grade = cap ? worseOf(scoreGrade, cap) : scoreGrade;
-    const capped = grade !== scoreGrade;
-    if (capped) warnings.push(`Grade plafonné à ${grade} (grade du score : ${scoreGrade})`);
+    const points = r1(total);
+    const pal = palierOf(row, P);
+    const grade = pal.letter, scoreGrade = pal.base, capped = grade !== scoreGrade, cap = capped ? grade : null, critical = grade === 'E';
+    const warnings = [...pal.alerts];
+    if (critical) warnings.push(`Urgent : ${PAL_INFO.E[1]}`);
     let status;
-    if (critical) status = 'Critical';
-    else if (cap) status = 'Warning';
+    if (grade === 'N') status = 'New';
+    else if (critical) status = 'Critical';
+    else if (capped) status = 'Warning';
     else if (grade === 'D') status = 'At risk';
     else if (grade === 'S' || grade === 'A') status = 'Strong';
     else status = 'On track';
-    return {name: row.name, row, scores, contrib, final, scoreGrade, grade, capped, cap, critical, warnings, status};
+    return {name: row.name, row, scores, contrib, points, final: PAL_BASE[grade], scoreGrade, grade, capped, cap, critical, warnings, status, pal};
   }
 
   // Les objectifs sont hebdomadaires (7 jours) : ils sont ajustés à la durée réelle de la période.
@@ -1272,6 +1338,10 @@ const RCA = (() => {
     const days = periodDays(period), factor = days / 7;
     const sc = factor === 1 ? s : {...s, targets: Object.fromEntries(Object.entries(s.targets).map(([k, v]) => [k, v * factor]))};
     const results = period.rows.map(r => scoreChatter(r, P, sc));
+    // À lettre égale, le CA départage : jusqu'à +14,9 points au-dessus de la base de la lettre (classement seulement).
+    const caKey = P.id === 'mym' ? 'total' : 'revenue', cas = results.map(r => r.row[caKey]).filter(v => v != null).sort((a, b) => a - b);
+    for (const r of results) { const v = r.row[caKey];
+      if (r.grade !== 'N' && v != null && cas.length > 1) r.final = r1(r.final + 14.9 * cas.filter(x => x < v).length / (cas.length - 1)); }
     results.sort((a,b) => b.final - a.final || a.name.localeCompare(b.name, 'fr'));
     let lastScore = null, lastRank = 0;
     results.forEach((r, i) => {
@@ -1286,7 +1356,7 @@ const RCA = (() => {
       avg[k.key] = vals.length ? sum[k.key] / vals.length : null;
     }
     for (const k of P.scored) { const v = results.map(r => r.scores[k.key]).filter(x => x != null); avgScores[k.key] = v.length ? v.reduce((a, x) => a + x, 0) / v.length : 0; }
-    const grades = {S:0, A:0, B:0, C:0, D:0};
+    const grades = Object.fromEntries(GRADE_ORDER.map(g => [g, 0]));
     results.forEach(r => grades[r.grade]++);
     return {period, platform: P, results, targets: sc.targets, settings: s, days, factor, stats: {
       count: n, grades, sum, avg, avgScores,
@@ -1603,22 +1673,24 @@ const RCA = (() => {
     const tests = [];
     const t = (name, fn) => { try { const d = fn(); tests.push({name, pass: d.pass, detail: d.detail}); } catch (e) { tests.push({name, pass:false, detail:String(e)}); } };
 
-    t('OF · Unlock Ratio à 15 % → alerte critique + grade plafonné à C', () => {
-      const r = scoreChatter({name:'t1', ...strong, unlock:15}, OF, s);
-      const pass = r.critical && r.status === 'Critical' && GRADE_ORDER.indexOf(r.grade) >= GRADE_ORDER.indexOf('C') && r.warnings.some(w => w.startsWith('Unlock Ratio critique'));
-      return {pass, detail:`score ${fr(r.final, 1)}, grade du score ${r.scoreGrade}, grade final ${r.grade}, critique = ${r.critical ? 'oui' : 'non'}`};
+    t('Paliers · lettre S à E selon unlock + golden (les deux seuils)', () => {
+      const L = (u, g) => scoreChatter({name:'p', ...strong, unlock:u, golden:g}, OF, s).grade;
+      const got = [L(45, 4.5), L(32, 3.2), L(25, 2.5), L(16, 1.6), L(45, 1.2), L(8, 5), L(14, 1.4), L(50, 0.5)].join('');
+      return {pass: got === 'SABCDEEE', detail: `45/4,5 · 32/3,2 · 25/2,5 · 16/1,6 · 45/1,2 · 8/5 · 14/1,4 · 50/0,5 → ${got}`};
     });
-    t('OF · Unlock Ratio à 65 % → score Unlock de 90/100', () => {
-      const r = scoreChatter({name:'t2', ...strong, unlock:65}, OF, s);
-      return {pass: r.scores.unlock === 90, detail:`score Unlock ${r.scores.unlock}`};
+    t('Paliers · CA énorme ne change pas la lettre', () => {
+      const a = scoreChatter({name:'a', ...strong, revenue:1e6, unlock:25, golden:2.5}, OF, s), b = scoreChatter({name:'b', ...strong, revenue:10, unlock:25, golden:2.5}, OF, s);
+      return {pass: a.grade === 'B' && b.grade === 'B', detail: `CA 1 000 000 → ${a.grade} · CA 10 → ${b.grade}`};
     });
-    t('OF · Unlock Ratio à 72 % → score Unlock de 100/100', () => {
-      const r = scoreChatter({name:'t3', ...strong, unlock:72}, OF, s);
-      return {pass: r.scores.unlock === 100, detail:`score Unlock ${r.scores.unlock}`};
+    t('Paliers · temps de réponse MYM : 5-10 min une lettre de moins, plus de 10 min D au maximum', () => {
+      const R = re => scoreChatter({name:'m', total:5000, conv:45, golden:4.5, proposed:200, sold:90, react:re}, MYM, sm);
+      const a = R(120), b = R(400), c = R(900);
+      return {pass: a.grade === 'S' && b.grade === 'A' && b.capped && c.grade === 'D' && c.pal.levier.key === 'reactivite', detail: `2 min → ${a.grade} · 6 min 40 → ${b.grade} · 15 min → ${c.grade} (levier ${c.pal.levier.title})`};
     });
-    t('OF · CA élevé + Unlock Ratio très faible → jamais S', () => {
-      const rs = [5, 15, 25, 29.99].map(u => scoreChatter({name:'t4', ...strong, revenue:1e6, unlock:u}, OF, s));
-      return {pass: rs.every(r => r.grade !== 'S' && GRADE_ORDER.indexOf(r.grade) >= GRADE_ORDER.indexOf('B')), detail: rs.map(r => `${fr(r.row.unlock)} % → ${fr(r.final, 1)} ${r.grade}`).join(' ; ')};
+    t('Paliers · moins de 20 PPV envoyés → NOUVEAU, et consignes selon le profil', () => {
+      const n = scoreChatter({name:'n', total:300, conv:50, golden:5, proposed:12, sold:6, react:60}, MYM, sm);
+      const p1 = scoreChatter({name:'x', ...strong, unlock:6, golden:3}, OF, s).pal.levier.key, p2 = scoreChatter({name:'y', ...strong, unlock:22, golden:5}, OF, s).pal.levier.key, p3 = scoreChatter({name:'z', ...strong, unlock:50, golden:2}, OF, s).pal.levier.key;
+      return {pass: n.grade === 'N' && n.status === 'New' && p1 === 'process' && p2 === 'tropPPV' && p3 === 'plusPPV', detail: `12 PPV → ${n.grade} · unlock 6 % → ${p1} · golden 5 % unlock 22 % → ${p2} · unlock 50 % golden 2 % → ${p3}`};
     });
     t(`OF · Changer l'objectif de CA recalcule toutes les périodes enregistrées`, () => {
       let periods = (storedPeriods || []).filter(p => (p.platform || 'of') === 'of' && p.rows && p.rows.length);
@@ -1637,9 +1709,9 @@ const RCA = (() => {
           checked++;
           const exp = propScore(r.row.revenue, ns.targets.revenue * periodDays(p) / 7);
           const expFinal = r1(OF.scored.reduce((a, k) => a + r.scores[k.key] * ns.weights[k.key] / 100, 0));
-          if (r.scores.revenue !== exp || r.final !== expFinal) ok = false;
+          if (r.scores.revenue !== exp || r.points !== expFinal) ok = false;
           const old = before[pi].results.find(o => o.name === r.name);
-          if (old && (old.scores.revenue !== r.scores.revenue || old.final !== r.final)) changed++;
+          if (old && (old.scores.revenue !== r.scores.revenue || old.points !== r.points)) changed++;
         });
       });
       return {pass: ok && changed > 0, detail:`${source} : ${checked} résultats revérifiés, ${changed} modifiés après doublement de l'objectif`};
@@ -1668,12 +1740,12 @@ const RCA = (() => {
       const v = parseDuration('140s').value, row = {name:'m', react:v, conv:21.1, ppv:4966.31, tips:684.48, total:5650.79}, r = scoreChatter(row, MYM, sm);
       const keys = Object.keys(r.scores).sort().join(',');
       const s2 = {...sm, weights: {total:35, conv:30, react:20, golden:15}}, r2 = scoreChatter(row, MYM, s2), r3 = scoreChatter({...row, golden:4.5}, MYM, s2);
-      return {pass: v === 140 && r.scores.react === 90 && keys === 'conv,golden,react,total' && r.scores.golden === null && r.final === 83.5 && r3.scores.golden === 100 && r2.final > 0 && Math.abs(r2.final - r1((r2.scores.total * 35 + r2.scores.conv * 30 + r2.scores.react * 20) / 85)) < 0.2,
-        detail:`notés : ${keys} · 140 s → ${r.scores.react}/100 · score ${fr(r.final, 1)} · Golden 4,5 % → ${r3.scores.golden}/100`};
+      return {pass: v === 140 && r.scores.react === 90 && keys === 'conv,golden,react,total' && r.scores.golden === null && r.points === 83.5 && r3.scores.golden === 100 && r2.points > 0 && Math.abs(r2.points - r1((r2.scores.total * 35 + r2.scores.conv * 30 + r2.scores.react * 20) / 85)) < 0.2,
+        detail:`notés : ${keys} · 140 s → ${r.scores.react}/100 · score ${fr(r.points, 1)} · Golden 4,5 % → ${r3.scores.golden}/100`};
     });
-    t('MYM · Taux de conversion à 8 % → alerte critique + grade plafonné', () => {
-      const r = scoreChatter({name:'m', react:30, conv:8, ppv:99999, tips:99999, total:99999}, MYM, sm);
-      return {pass: r.critical && r.grade !== 'S' && GRADE_ORDER.indexOf(r.grade) >= GRADE_ORDER.indexOf(sm.caps.criticalCap), detail:`score ${fr(r.final, 1)}, grade final ${r.grade}`};
+    t('MYM · Conversion à 8 % → urgent (E), même avec un gros CA', () => {
+      const r = scoreChatter({name:'m', react:30, conv:8, golden:3, proposed:300, sold:24, ppv:99999, tips:99999, total:99999}, MYM, sm);
+      return {pass: r.critical && r.grade === 'E' && r.status === 'Critical' && r.pal.levier.key === 'process', detail:`lettre ${r.grade}, levier ${r.pal.levier.title}`};
     });
     t('MYM · Montants « 4 966,31 EUR » et taux calculé si la colonne manque', () => {
       const grid = [['Chatter','Réactivité','Proposé','Vendu','CA PPV','CA Tips','CA Total'], ['A','140s','1173','248','4 966,31 EUR','684,48 EUR','5 650,79 EUR']];
@@ -1686,7 +1758,7 @@ const RCA = (() => {
   }
 
   return {GRADE_ORDER, PLATFORMS, clone, r1, defaultSettings, mergeSettings, migrateLegacyOF,
-    bandScore, propScore, gradeFor, scoreChatter, computePeriod, createStore, combinePeriods, periodDays,
+    bandScore, propScore, gradeFor, scoreChatter, palierOf, PAL, PAL_INFO, PAL_MIN_PPV, computePeriod, createStore, combinePeriods, periodDays,
     normHeader, cellText, parseCell, parseDuration, toPercent, parseCSV, pasteToGrid, aliasList, detectColumns, findHeaderRow, missingFields, buildRows, summarize, runSelfTests};
 })();
 if (typeof module !== 'undefined') module.exports = RCA;
@@ -2166,9 +2238,14 @@ function fmtRange(a, b) {
   if (A.getFullYear() === B.getFullYear()) return `${A.toLocaleDateString('fr-FR', o)} – ${B.toLocaleDateString('fr-FR', o)} ${B.getFullYear()}`;
   return `${A.toLocaleDateString('fr-FR', {...o, year:'numeric'})} – ${B.toLocaleDateString('fr-FR', {...o, year:'numeric'})}`;
 }
-const STATUS_LABEL = {'Critical':'Critique', 'Warning':'Attention', 'At risk':'À risque', 'Strong':'Excellent', 'On track':'Correct'};
+const STATUS_LABEL = {'Critical':'Urgent', 'Warning':'Temps de réponse', 'At risk':'Sous le palier 0', 'Strong':'Excellent', 'On track':'Correct', 'New':'Nouveau'};
+// Lettre du chatteur : texte court (N = NOUVEAU), titre complet, petite pastille pour le planning et les listes
+const fmtDur = sec => { const m = Math.floor(sec / 60), x = Math.round(sec % 60); return m ? `${m} min${x ? ' ' + String(x).padStart(2, '0') : ''}` : `${x} s`; };
+const gradeTxt = g => g === 'N' ? 'NOUVEAU' : (g || '—');
+const gradeTitle = r => r ? (r.grade === 'N' ? RCA.PAL_INFO.N[1] : `${r.grade} · ${RCA.PAL_INFO[r.grade][0]}${r.pal && r.pal.levier ? ` · levier : ${r.pal.levier.title}` : ''}${r.capped ? ` (${r.scoreGrade} avant le temps de réponse)` : ''}`) : '';
+const gradeDot = r => r && r.grade ? `<i class="plet ${r.grade}" title="${esc(gradeTitle(r))}" aria-label="${esc(gradeTitle(r))}">${r.grade === 'N' ? 'NEW' : r.grade}</i>` : '';
 const capLabel = P => P.kpi[allSettings[P.id].caps.kpi]?.label || 'KPI';
-const gradeBadge = (P, r) => `<span class="badge ${r.grade} g${r.grade}" title="${r.capped ? `Grade du score ${r.scoreGrade}, plafonné à ${r.grade} par le ${esc(capLabel(P))}` : `Grade ${r.grade}`}">${r.grade}</span>${r.capped ? `<span class="capnote">plafonné (${r.scoreGrade})</span>` : ''}`;
+const gradeBadge = (P, r) => `<span class="badge ${r.grade} g${r.grade}" title="${esc(gradeTitle(r))}">${r.grade === 'N' ? 'NEW' : r.grade}</span>${r.capped ? `<span class="capnote" title="Lettre baissée à cause du temps de réponse">${r.scoreGrade} → ${r.grade}, temps de réponse</span>` : ''}`;
 const statusPill = s => `<span class="pill ${s.replace(/\s/g,'')}">${esc(STATUS_LABEL[s] || s)}</span>`;
 const pbadge = (P, lg) => `<span class="pbadge ${P.id}${lg ? ' lg' : ''}" aria-hidden="true">${P.short}</span>`;
 
@@ -2407,7 +2484,7 @@ function rankingHTML(P, id) {
   if (!cols.some(c => c.k === tbl.sortKey)) { tbl.sortKey = 'final'; tbl.dir = 'desc'; }
   return `<div class="tbl-controls">
     <input type="search" id="${id}-q" placeholder="Rechercher un chatter" value="${esc(tbl.q)}" aria-label="Rechercher un chatter par nom">
-    <select id="${id}-grade" aria-label="Filtrer par grade"><option value="all">Tous les grades</option>${GRADE_ORDER.map(g => `<option value="${g}" ${tbl.grade === g ? 'selected' : ''}>Grade ${g}</option>`).join('')}</select>
+    <select id="${id}-grade" aria-label="Filtrer par grade"><option value="all">Toutes les lettres</option>${GRADE_ORDER.map(g => `<option value="${g}" ${tbl.grade === g ? 'selected' : ''}>${g === 'N' ? 'Nouveaux' : 'Lettre ' + g}</option>`).join('')}</select>
     <input type="number" id="${id}-min" placeholder="Score min" min="0" max="100" value="${esc(tbl.min)}" aria-label="Score minimum">
     <input type="number" id="${id}-max" placeholder="Score max" min="0" max="100" value="${esc(tbl.max)}" aria-label="Score maximum">
     <span class="count" id="${id}-count"></span>
@@ -2452,20 +2529,11 @@ function bindRanking(P, id, res) {
 }
 
 /* ---------- Signification des grades ---------- */
-const GRADE_INFO = {
-  S: ['Élite', 'Chatter de référence : atteint ou dépasse les objectifs sur presque tous les KPI. À valoriser et à prendre en exemple.'],
-  A: ['Très bon', 'Solide et régulier, quelques détails à peaufiner.'],
-  B: ['Correct', 'Dans les attentes, avec 1 ou 2 KPI à travailler.'],
-  C: ['À améliorer', 'Plusieurs KPI sous l’objectif : suivi rapproché du team leader.'],
-  D: ['Insuffisant', 'En difficulté : coaching prioritaire.']
-};
-function gradeRange(g, gr) {
-  const top = {S:100, A:gr.S, B:gr.A, C:gr.B, D:gr.C}[g], low = gr[g];
-  return g === 'S' ? `${nf(low, 0, 1)} à 100` : g === 'D' ? `moins de ${nf(top, 0, 1)}` : `${nf(low, 0, 1)} à ${nf(top - 0.1, 0, 1)}`;
-}
+const GRADE_INFO = RCA.PAL_INFO;
 function gradeLegend(P, s) {
-  return `<section class="glegend" aria-label="Signification des grades">${GRADE_ORDER.map(g => `<div class="gl ${g}"><span class="badge ${g} g${g}">${g}</span><div><div class="gl-t"><strong>${GRADE_INFO[g][0]}</strong><span class="gl-r">${gradeRange(g, s.grades)}</span></div><div class="gl-d">${GRADE_INFO[g][1]}</div></div></div>`).join('')}
-    ${s.caps.enabled ? `<p class="gl-note">Un ${esc(capLabel(P))} sous ${pct(s.caps.warnBelow)} plafonne le grade à ${s.caps.warnCap} (sous ${pct(s.caps.criticalBelow)} : ${s.caps.criticalCap}), quel que soit le score.</p>` : ''}</section>`;
+  const U = P.id === 'mym' ? 'conversion' : 'unlock';
+  return `<section class="glegend" aria-label="Signification des lettres">${GRADE_ORDER.map(g => `<div class="gl ${g}"><span class="badge ${g} g${g}">${g === 'N' ? 'NEW' : g}</span><div><div class="gl-t"><strong>${GRADE_INFO[g][0]}</strong></div><div class="gl-d">${esc(GRADE_INFO[g][1])}</div></div></div>`).join('')}
+    <p class="gl-note">La lettre vient de la ${U} et du golden ratio : il faut atteindre les deux seuils du palier. ${P.id === 'mym' ? 'Temps de réponse entre 5 et 10 min : une lettre de moins ; au-delà de 10 min : D au maximum. ' : ''}Le CA ne change pas la lettre, il départage seulement le classement à lettre égale.</p></section>`;
 }
 
 /* ---------- Tableau de bord ---------- */
@@ -2486,16 +2554,16 @@ function renderDashboard(main, P) {
     <section class="hero">
       <div>
         <div class="period">${esc(view.label)}</div>
-        <div class="meta">${view.v.type !== 'import' && view.v.type !== 'custom' ? esc(fmtRange(p.start, p.end)) + ' · ' : ''}${plural(st.count, 'chatter noté', 'chatters notés')} à partir de ${esc(p.fileName || `l'import`)}${res.days !== 7 ? ` · objectifs de CA ajustés à ${plural(res.days, 'jour', 'jours')}` : ''}${p.excluded ? `, ${plural(p.excluded, 'ligne exclue', 'lignes exclues')} à l'import` : ''}${(p.excludedRows || []).length ? `<details class="exclr"><summary>Voir les lignes écartées</summary><div>${p.excludedRows.map(x => `<span><strong>${esc(x.name)}</strong> · ${esc(x.why)}</span>`).join('')}</div></details>` : ''}${st.critical ? ` · <span style="color:var(--red)">${st.critical} avec un ${esc(capLabel(P))} critique</span>` : ''}</div>
+        <div class="meta">${view.v.type !== 'import' && view.v.type !== 'custom' ? esc(fmtRange(p.start, p.end)) + ' · ' : ''}${plural(st.count, 'chatter noté', 'chatters notés')} à partir de ${esc(p.fileName || `l'import`)}${res.days !== 7 ? ` · objectifs de CA ajustés à ${plural(res.days, 'jour', 'jours')}` : ''}${p.excluded ? `, ${plural(p.excluded, 'ligne exclue', 'lignes exclues')} à l'import` : ''}${(p.excludedRows || []).length ? `<details class="exclr"><summary>Voir les lignes écartées</summary><div>${p.excludedRows.map(x => `<span><strong>${esc(x.name)}</strong> · ${esc(x.why)}</span>`).join('')}</div></details>` : ''}${st.critical ? ` · <span style="color:var(--red)">${plural(st.critical, 'urgent (E)', 'urgents (E)')}</span>` : ''}</div>
       </div>
-      <div class="dist" aria-label="Chatters par grade">${GRADE_ORDER.map(g => `<button type="button" class="g ${g}" data-grade="${g}" title="Afficher uniquement le grade ${g}"><div class="letter g${g}">${g}</div><div class="glbl">${GRADE_INFO[g][0]}</div><div class="n">${st.grades[g]}</div></button>`).join('')}</div>
+      <div class="dist" aria-label="Chatters par grade">${GRADE_ORDER.map(g => `<button type="button" class="g ${g}" data-grade="${g}" title="Afficher uniquement ${g === 'N' ? 'les nouveaux' : 'la lettre ' + g}"><div class="letter g${g}" style="${g === 'N' ? 'font-size:15px;line-height:34px' : ''}">${gradeTxt(g)}</div><div class="glbl">${GRADE_INFO[g][0]}</div><div class="n">${st.grades[g]}</div></button>`).join('')}</div>
     </section>
     <section class="stats">
-      <div class="stat"><div class="k">Chatters</div><div class="v">${st.count}</div><div class="d">${plural(st.capped, 'grade plafonné', 'grades plafonnés')}</div></div>
-      <div class="stat"><div class="k">Score moyen de l'équipe</div><div class="v ${scClass(st.avgScore)}">${num(st.avgScore)}</div><div class="d">Niveau grade ${RCA.gradeFor(st.avgScore, s.grades)}</div></div>
+      <div class="stat"><div class="k">Chatters</div><div class="v">${st.count}</div><div class="d">${P.id === 'mym' ? plural(st.capped, 'lettre baissée par le temps de réponse', 'lettres baissées par le temps de réponse') : `${st.grades.N} nouveau${st.grades.N > 1 ? 'x' : ''}`}</div></div>
+      <div class="stat"><div class="k">Urgents (E)</div><div class="v" style="color:${st.grades.E ? 'var(--red)' : 'inherit'}">${st.grades.E}</div><div class="d">${st.grades.S + st.grades.A} au palier 2 ou plus</div></div>
       ${P.dashStats.map(statCell).join('')}
     </section>
-    <section class="panel"><h2>Classement de l'équipe</h2><p class="hint">Les ${st.count} chatters, classés par score final pondéré. Cliquez sur une ligne pour voir le détail complet.</p>${rankingHTML(P, 'dash')}</section>
+    <section class="panel"><h2>Classement de l'équipe</h2><p class="hint">Les ${st.count} chatters, classés par lettre, puis par CA à lettre égale. Cliquez sur une ligne pour voir sa fiche : chiffres, palier suivant et consignes.</p>${rankingHTML(P, 'dash')}</section>
   </div>`;
   const draw = bindRanking(P, 'dash', res);
   main.querySelectorAll('.dist .g').forEach(b => b.addEventListener('click', () => {
@@ -2521,36 +2589,37 @@ function improvement(k, v, bands) {
   if (!k.lowerIsBetter) { const nb = sorted[i + 1]; return nb && nb[1] > sorted[i][1] ? {verb:'atteindre', v:nb[0], pts:nb[1]} : null; }
   const pb = sorted[i - 1]; return pb && pb[1] > sorted[i][1] ? {verb:'descendre sous', v:sorted[i][0], pts:pb[1]} : null;
 }
+// Fiche palier : les chiffres face aux seuils du palier suivant, et le levier avec ses consignes (dashboard, suivi, planning)
+function palHTML(P, r, opt = {}) {
+  const x = r && r.pal; if (!x) return '';
+  const U = P.id === 'mym' ? 'Conversion' : 'Unlock', nx = x.next;
+  const cls = (v, t) => v == null ? '' : v >= t ? 'ok' : 'ko';
+  const rt = x.react == null ? null : x.react <= 150 ? 'ok' : x.react <= 300 ? 'mid' : 'ko';
+  const k = [
+    `<span class="${nx ? cls(x.u, nx.u) : 'ok'}"><small>${U}</small><b>${x.u == null ? '—' : nf(x.u, 0, 1) + ' %'}</b><em>${nx ? `palier ${nx.letter} : ${nx.u} %` : 'objectif : 40 %'}</em></span>`,
+    `<span class="${nx ? cls(x.g, nx.g) : 'ok'}"><small>Golden</small><b>${x.g == null ? '—' : nf(x.g, 0, 1) + ' %'}</b><em>${nx ? `palier ${nx.letter} : ${nf(nx.g, 0, 1)} %` : 'objectif : 4 %'}</em></span>`,
+    P.id === 'mym' ? `<span class="${rt || ''}"><small>Temps de réponse</small><b>${x.react == null ? '—' : esc(fmtDur(x.react))}</b><em>objectif : moins de 2 min 30</em></span>` : '',
+    x.ppv != null ? `<span class="${x.ppv < RCA.PAL_MIN_PPV ? 'mid' : ''}"><small>PPV envoyés</small><b>${nf(x.ppv, 0, 0)}</b><em>${x.ppv < RCA.PAL_MIN_PPV ? `moins de ${RCA.PAL_MIN_PPV} : pas de lettre` : 'sur la période'}</em></span>` : ''
+  ].join('');
+  const alerts = x.alerts.map(a => `<p class="hint" style="margin:6px 0 0;color:#fbbf24">⚠ ${esc(a)}</p>`).join('');
+  const nextTxt = nx && r.grade !== 'N' ? `<p class="hint" style="margin:6px 0 0">Pour passer ${nx.letter} : ${[nx.needU ? `${U.toLowerCase()} à ${nx.u} %` : '', nx.needG ? `golden à ${nf(nx.g, 0, 1)} %` : ''].filter(Boolean).join(' et ') || 'garder ces chiffres'}${r.capped ? ', et un temps de réponse sous 5 min' : ''}.</p>` : '';
+  return `${opt.noHead ? '' : `<p style="margin:0"><span class="badge ${r.grade} g${r.grade}" style="vertical-align:middle">${r.grade === 'N' ? 'NEW' : r.grade}</span> <b>${esc(GRADE_INFO[r.grade][0])}</b>${r.capped ? ` <span class="muted">(${r.scoreGrade} sur unlock / golden, baissé par le temps de réponse)</span>` : ''}</p>`}
+    <div class="pal-k">${k}</div>${alerts}${nextTxt}
+    <div class="pal-lev" style="margin-top:8px"><b>${r.grade === 'N' ? esc(x.levier.title) : `Levier : ${esc(x.levier.title)}`}</b><ul>${x.levier.todo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
+}
+// Version protégée : si l’encadré plante, la page s’affiche quand même (sans lui)
+function palSafe(P, r, opt) { try { return palHTML(P, r, opt); } catch (e) { console.error('[Fiche] palier', e); return '<p class="hint">Palier : affichage impossible pour l’instant.</p>'; } }
 function observations(P, r, res) {
-  const s = (res && res.settings) || allSettings[P.id], o = [], c = s.caps;
-  const capKpi = c.enabled ? P.kpi[c.kpi] : null;
-  if (capKpi && r.row[c.kpi] != null) {
-    const v = r.row[c.kpi];
-    if (r.critical) o.push(['crit', `${capKpi.label} critique : ${pct(v)}, sous le seuil de ${pct(c.criticalBelow)}. Grade plafonné à ${c.criticalCap}.`]);
-    else if (v < c.warnBelow) o.push(['warn', `${capKpi.label} de ${pct(v)}, sous ${pct(c.warnBelow)}. Grade plafonné à ${c.warnCap}.`]);
+  const o = [], x = r.pal || {}, U = P.id === 'mym' ? 'Conversion' : 'Unlock';
+  o.push([r.grade === 'E' ? 'crit' : r.grade === 'D' || r.grade === 'N' ? 'warn' : 'good', `${gradeTxt(r.grade)} · ${GRADE_INFO[r.grade][0]} : ${GRADE_INFO[r.grade][1]}`]);
+  for (const a of x.alerts || []) o.push(['warn', a]);
+  if (x.next && r.grade !== 'N') {
+    if (x.next.needU) o.push(['warn', `${U} de ${nf(x.u, 0, 1)} % : il faut ${x.next.u} % pour le palier ${x.next.letter}.`]);
+    if (x.next.needG) o.push(['warn', `Golden de ${nf(x.g, 0, 1)} % : il faut ${nf(x.next.g, 0, 1)} % pour le palier ${x.next.letter}.`]);
   }
-  if (r.capped) o.push(['warn', `Le score de ${num(r.final)} correspond au grade ${r.scoreGrade} ; le plafond lié au ${capKpi ? capKpi.label : 'KPI'} fixe le grade final à ${r.grade}.`]);
-  for (const k of P.scored) {
-    const v = r.row[k.key], sc = r.scores[k.key];
-    if (!s.weights[k.key] || (sc == null && k.skipIfMissing)) continue;   // critère pas compté dans ce barème, ou absent de l'import
-    if (k.scoring === 'target') {
-      const t = res.targets[k.key], share = t ? v / t * 100 : 0;
-      if (v >= t) o.push(['good', `${k.label} : objectif atteint (${fmtK(P, k, v)} pour un objectif de ${fmtK(P, k, t)}).`]);
-      else o.push([share < 50 ? 'crit' : 'warn', `${k.label} sous l'objectif : ${fmtK(P, k, v)} sur ${fmtK(P, k, t)} (${num(share, 0)} %), il manque ${fmtK(P, k, t - v)}.`]);
-    } else {
-      if (r.critical && k.key === c.kpi) continue;
-      if (v == null) { o.push(['crit', `${k.label} non mesurée dans l'import : 0 point sur ce critère.`]); continue; }
-      const imp = improvement(k, v, s.bands[k.key]);
-      const lowest = Math.min(...s.bands[k.key].map(b => b[1]));
-      if (sc >= 100) o.push(['good', `Excellent ${k.label} (${fmtK(P, k, v)}) : palier maximum atteint.`]);
-      else o.push([sc <= lowest ? 'crit' : sc >= 80 ? 'good' : 'warn', `${k.label} de ${fmtK(P, k, v)} : ${sc}/100${imp ? ` ; ${imp.verb} ${fmtK(P, k, imp.v)} le fait passer à ${imp.pts}` : ''}.`]);
-    }
-  }
+  if (x.levier) o.push(['info', `Levier : ${x.levier.title}. ${x.levier.todo[0]}`]);
   if (P.id === 'mym' && r.row.sold != null && r.row.proposed != null) o.push(['info', `${nf(r.row.sold, 0, 0)} ventes pour ${nf(r.row.proposed, 0, 0)} médias proposés.`]);
-  const losses = P.scored.map(k => [k, r.scores[k.key] == null ? 0 : (100 - r.scores[k.key]) * (s.weights[k.key] || 0) / 100]).sort((a,b) => b[1] - a[1]);
-  if (losses.length && losses[0][1] > 0.05) o.push(['warn', `Plus grosse perte de points : ${losses[0][0].label}, qui coûte ${num(losses[0][1], 2)} points pondérés.`]);
-  const diff = RCA.r1(r.final - res.stats.avgScore);
-  o.push([diff >= 0 ? 'good' : 'warn', `Classé ${ordinal(r.rank)} sur ${res.stats.count}, ${diff >= 0 ? '+' : ''}${num(diff)} points par rapport à la moyenne de l'équipe (${num(res.stats.avgScore)}).`]);
+  o.push(['info', `Classé ${ordinal(r.rank)} sur ${res.stats.count} (par lettre, puis par CA à lettre égale).`]);
   return o;
 }
 function renderDetail(main, P, name) {
@@ -2569,14 +2638,15 @@ function renderDetail(main, P, name) {
   main.innerHTML = topbar(P, 'Détail du chatter', true) + `<button class="back" type="button" id="back">‹ Tous les chatters</button>
   <div class="stack">
     <section class="panel detail-head">
-      <div class="biggrade ${r.grade} g${r.grade}" aria-label="Grade final ${r.grade}">${r.grade}</div>
+      <div class="biggrade ${r.grade} g${r.grade}" aria-label="Lettre ${gradeTxt(r.grade)}"${r.grade === 'N' ? ' style="font-size:17px;text-align:center"' : ''}>${gradeTxt(r.grade)}</div>
       <div><div class="who">${esc(r.name)}</div>
         <div class="line">${ordinal(r.rank)} sur ${res.stats.count} · ${esc(p.name)} · ${statusPill(r.status)}</div>
-        <div class="line">${r.capped ? `Grade du score <b class="g${r.scoreGrade}">${r.scoreGrade}</b>, grade final <b class="g${r.grade}">${r.grade}</b> après le plafond lié au ${esc(capLabel(P))}.` : `Le grade final correspond au grade du score.`}</div>
+        <div class="line">${r.capped ? `Lettre <b class="g${r.scoreGrade}">${r.scoreGrade}</b> sur unlock / golden, baissée à <b class="g${r.grade}">${r.grade}</b> par le temps de réponse.` : `${esc(GRADE_INFO[r.grade][0])} : ${esc(GRADE_INFO[r.grade][1])}`}</div>
       </div>
-      <div class="scorebox"><div class="v ${scClass(r.final)}">${num(r.final)}</div><div class="k">Score final / 100</div></div>
+      <div class="scorebox"><div class="v ${scClass(r.final)}">${num(r.final)}</div><div class="k">Score de classement / 100</div></div>
     </section>
-    <section class="panel"><h2>Détail des KPI</h2><p class="hint">Chaque KPI est noté sur 100, puis multiplié par son poids. La somme des contributions donne le score final.</p>
+    <section class="panel"><h2>Palier et consignes</h2><p class="hint">La lettre vient des paliers unlock / golden${P.id === 'mym' ? ' et du temps de réponse' : ''}. Voici ce qui bloque le palier suivant et ce que le chatteur doit faire.</p>${palSafe(P, r, {noHead: true})}</section>
+    <section class="panel"><h2>Détail des KPI</h2><p class="hint">Ancien score pondéré (réglages ${P.name}), gardé pour information : il ne compte plus dans la lettre.</p>
       ${P.scored.filter(k => s.weights[k.key] && r.scores[k.key] != null).map(k => `<div class="kpi-row">
         <div class="lab">${k.label}</div>
         <div class="raw">${fmtK(P, k, r.row[k.key])}</div>
@@ -2588,10 +2658,10 @@ function renderDetail(main, P, name) {
         return `<div class="kpi-row monet-row"><div class="lab">Monétisation / 100 messages</div><div class="raw"><b>${monetTxt(m)}</b></div><div></div><div class="math">${m
           ? `(G ${nf(m.G, 0, 1)} × ${U} ${nf(m.U, 0, 1)} % ÷ 100) = <b>${nf(m.buy, 0, 2)}</b> PPV achetés pour 100 messages${m.noT ? ' · <span class="muted">tips pas encore comptés : il faut « Messages envoyés » et « Nombre de tips » dans l’import</span>' : ` + T ${nf(m.T, 0, 2)} tips = <b>${nf(m.val, 0, 2)}</b> pour 100 messages`}`
           : `<span class="muted">Il faut le Golden Ratio et l’${U} dans l’import.</span>`}</div></div>`; })()}
-      <div class="kpi-row" style="border-top:1px solid var(--line)"><div class="lab">Score final</div><div></div><div></div><div class="math"><b>${num(r.final)}</b> → grade <b class="g${r.grade}">${r.grade}</b></div></div>
+      <div class="kpi-row" style="border-top:1px solid var(--line)"><div class="lab">Ancien score pondéré</div><div></div><div></div><div class="math"><b>${num(r.points)}</b> · information, la lettre est <b class="g${r.grade}">${gradeTxt(r.grade)}</b></div></div>
     </section>
     <div class="grid2">
-      <section class="panel"><h2>Observations</h2><p class="hint">Générées à partir des chiffres de ce chatter et des paramètres ${P.name} actuels.</p><ul class="obs">${observations(P, r, res).map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul></section>
+      <section class="panel"><h2>Observations</h2><p class="hint">Générées à partir des chiffres de ce chatter et des paramètres ${P.name} actuels.</p><ul class="obs">${(() => { try { return observations(P, r, res); } catch (e) { console.error('[Fiche] observations', e); return []; } })().map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul></section>
       <section class="panel"><h2>Score sur les périodes</h2><p class="hint">L'évolution complète est sur la page <a href="#${P.id}/history" id="hist-link">Historique</a>.</p><div class="chart-box" id="mini-box"><canvas id="mini"></canvas></div></section>
     </div>
   </div>`;
@@ -2681,7 +2751,7 @@ function renderAnalytics(main, P) {
     </div>
   </div>`;
   barChart('kpi-chart', P.scored.map(k => k.label), P.scored.map(k => RCA.r1(st.avgScores[k.key])), P.scored.map(k => st.avgScores[k.key] >= 80 ? '#45D08F' : st.avgScores[k.key] >= 50 ? '#F2A43C' : '#F0605E'), {min:0, max:100});
-  barChart('grade-chart', GRADE_ORDER.map(g => 'Grade ' + g), GRADE_ORDER.map(g => st.grades[g]), ['#EE5B45','#45D08F','#A08CFF','#F2A43C','#F0605E']);
+  barChart('grade-chart', GRADE_ORDER.map(g => g === 'N' ? 'Nouveaux' : 'Lettre ' + g), GRADE_ORDER.map(g => st.grades[g]), ['#EE5B45','#45D08F','#A08CFF','#F2A43C','#fb923c','#F0605E','#38bdf8']);
 }
 
 /* ---------- Historique ---------- */
@@ -2696,7 +2766,7 @@ function renderHistory(main, P) {
   const s = allSettings[P.id];
   const series = periods.map(p => {
     const res = store.results(p.id);
-    if (sel === TEAM) return {p, r: {final: res.stats.avgScore, grade: RCA.gradeFor(res.stats.avgScore, s.grades), row: res.stats.avg}};
+    if (sel === TEAM) return {p, r: {final: res.stats.avgScore, grade: RCA.palierOf(res.stats.avg, P).letter, row: res.stats.avg}};
     return {p, r: res.results.find(x => x.name === sel) || null};
   });
   main.innerHTML = topbar(P, 'Historique', false) + `<div class="stack">
@@ -2981,7 +3051,8 @@ function renderSettings(main, P) {
   main.innerHTML = topbar(P, 'Paramètres', false) + `<div class="stack">
     ${Sync.connected() && Sync.rolesConfigured() ? `<div class="alert ok">Vous êtes administrateur. Pour choisir qui d'autre peut modifier les paramètres : <a href="#${P.id}/partage">Partage des données → Qui peut modifier les paramètres</a>.</div>` : ''}
     <div class="alert ok">Ces paramètres ne s'appliquent qu'à ${P.name}. ${P.id === 'of' ? 'Les réglages MYM se trouvent dans Paramètres MYM.' : 'Les réglages OnlyFans se trouvent dans Paramètres OnlyFans.'}</div>
-    <section class="panel"><h2>Poids des KPI</h2><p class="hint">Le score final est la somme des scores de chaque KPI multipliés par leur poids.${P.kpis.some(k => k.scoring === 'info') ? ` ${listFr(P.kpis.filter(k => k.scoring === 'info').map(k => k.label))} sont affichés sans être notés.` : ''}</p>
+    <section class="panel"><h2>Lettre des chatteurs : les paliers</h2><p class="hint">Depuis le 29 novembre 2026, la lettre ne vient plus des poids ci-dessous mais de cette grille, la même pour OnlyFans et MYM. Les poids, objectifs et barèmes servent seulement à l’ancien score pondéré, affiché pour information dans la fiche du chatteur. Les alias de colonnes restent utilisés pour les imports.</p>${gradeLegend(P, s)}</section>
+    <section class="panel"><h2>Poids des KPI <span class="muted" style="font-weight:500;font-size:13px">· ancien score, pour information</span></h2><p class="hint">Le score final est la somme des scores de chaque KPI multipliés par leur poids.${P.kpis.some(k => k.scoring === 'info') ? ` ${listFr(P.kpis.filter(k => k.scoring === 'info').map(k => k.label))} sont affichés sans être notés.` : ''}</p>
       <div class="set-grid">${P.scored.map(k => `<label>${k.label} (%)<input type="number" step="any" min="0" max="100" data-path="weights.${k.key}" value="${s.weights[k.key]}"></label>`).join('')}</div>
       <div class="sumline ${Math.abs(wsum - 100) > 1e-6 ? 'bad' : 'good'}" id="wsum">${sumText(wsum)}</div>
     </section>
@@ -4716,7 +4787,7 @@ function renderPlanning(main) {
         ${planState.weeks[nextWk] ? `<button class="btn ghost" id="p-gonext" type="button">Voir la semaine suivante ›</button>` : dspAnyRef() ? `<button class="btn primary" id="p-next" type="button">Préparer la semaine suivante</button>` : ''}
         ${dspAnyRef() ? '<button class="btn ghost" id="p-xls" type="button">Importer un Excel</button>' : ''}
       </div>
-      <div class="plegend"><span><span class="pc new">Prénom</span> nouveau (${NEW_SHIFTS} premiers shifts)</span><span><span class="pc abs">Prénom</span> absent</span><span><span class="pc cut">Prénom</span> coupure de courant</span><span><span class="pc late">Prénom</span> retard</span><span><span class="offwrap"><span class="pc renf">Prénom</span><b class="rftag">RENFORT</b></span> renfort</span><span><span class="offwrap"><span class="pc">Prénom</span><b class="offtag">OFF</b></span> planifié sur son jour OFF</span><span><span class="pchip rep"><s>Prévu</s><span class="arr">→</span><span class="pc">Remplaçant</span></span> remplacement</span><span><span class="mover"><span class="pc">Prénom</span><b>6</b></span> plus de ${MODEL_MAX} modèles cette semaine</span>${planProfOn() ? '<span><span class="pdot g"></span><span class="pdot a"></span><span class="pdot r"></span>profil du chatteur, comme dans le suivi (survolez pour la raison)</span>' : ''}<span class="muted">Cliquez sur un prénom pour voir son profil et lui faire un feedback, sur le reste de la case pour la modifier.</span></div>
+      <div class="plegend"><span><span class="pc new">Prénom</span> nouveau (${NEW_SHIFTS} premiers shifts)</span><span><span class="pc abs">Prénom</span> absent</span><span><span class="pc cut">Prénom</span> coupure de courant</span><span><span class="pc late">Prénom</span> retard</span><span><span class="offwrap"><span class="pc renf">Prénom</span><b class="rftag">RENFORT</b></span> renfort</span><span><span class="offwrap"><span class="pc">Prénom</span><b class="offtag">OFF</b></span> planifié sur son jour OFF</span><span><span class="pchip rep"><s>Prévu</s><span class="arr">→</span><span class="pc">Remplaçant</span></span> remplacement</span><span><span class="mover"><span class="pc">Prénom</span><b>6</b></span> plus de ${MODEL_MAX} modèles cette semaine</span>${planProfOn() ? '<span><i class="plet S">S</i><i class="plet C">C</i><i class="plet E">E</i><i class="plet N">NEW</i>lettre du chatteur (14 derniers jours), survolez pour le levier ; <span class="pdot a"></span>pas de chiffres, seulement retards / pénalités</span>' : ''}<span class="muted">Cliquez sur un prénom pour voir son profil et lui faire un feedback, sur le reste de la case pour la modifier.</span></div>
     </section>
     ${q ? `<section class="panel"><h2>Planning de « ${esc(planUI.q)} » · ${esc(planWeekLabel(wk))}</h2>${found.length ? `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Jour</th><th>Shift</th><th>Modèle</th><th>Statut</th></tr></thead><tbody>${found.map(x => `<tr><td>${PLAN_DAYS_LONG[x.dd]} ${parseDate(addDaysIso(wk, x.dd)).toLocaleDateString('fr-FR', {day:'numeric', month:'short'})}</td><td>${PLAN_SHIFTS[x.s]}</td><td>${esc(modelLabel(x.m))}</td><td>${x.e.r ? `remplacé(e) par ${esc(x.e.r)}` : x.e.a ? '<span class="sc-lo">absent</span>' : x.e.c ? '<span class="pc cut">coupure de courant</span>' : x.e.l ? '<span class="pc late">retard</span>' : 'prévu'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint" style="margin:0">Aucun shift trouvé cette semaine.</p>'}</section>` : ''}
     ${planSafe('Rappels du jour (reste à planifier, absences, OFF)', () => {
@@ -5875,10 +5946,14 @@ function planProf(n) {
   if (Date.now() - planProfC.at > 15000) planProfC = {at: Date.now(), m: new Map()};
   const nn = String(n || '').trim(); if (planProfC.m.has(nn)) return planProfC.m.get(nn);
   let v = null;
-  try { const X = fxIndex(), k = X.keyOf(nn); if (k) { const d = fxData(k, nn); if (d.main || d.weak || d.lt.late + d.lt.abs || d.pen4.length) v = {st: d.st, why: d.why || (d.st === 'g' ? 'rien à signaler' : '')}; } } catch (e) { v = null; }
+  try { const X = fxIndex(), k = X.keyOf(nn); if (k) { const d = fxData(k, nn); if (d.main || d.weak || d.lt.late + d.lt.abs || d.pen4.length) v = {st: d.st, why: d.why || (d.st === 'g' ? 'rien à signaler' : ''), r: d.main ? d.main.r : null}; } } catch (e) { v = null; }
   planProfC.m.set(nn, v); return v;
 }
-function planDot(n) { if (!planProfOn()) return ''; const p = planProf(n); return p ? `<i class="pdot ${p.st}" title="${esc(p.why)}" aria-label="${esc(p.why)}"></i>` : ''; }
+function planDot(n) {
+  if (!planProfOn()) return ''; const p = planProf(n); if (!p) return '';
+  if (p.r && p.r.grade) { const t = `${gradeTitle(p.r)}${p.why && !/^(rien à signaler|urgent ·|sous le palier|temps de réponse)/.test(p.why) ? ` · ${p.why}` : ''}`; return `<i class="plet ${p.r.grade}" title="${esc(t)}" aria-label="${esc(t)}">${p.r.grade === 'N' ? 'NEW' : p.r.grade}</i>`; }
+  return `<i class="pdot ${p.st}" title="${esc(p.why)}" aria-label="${esc(p.why)}"></i>`;
+}
 // Shifts d'un chatteur sur une semaine du planning, jour par jour (prévu, absent, retard, remplacé, remplaçant)
 function planWeekOf(wk, name) {
   const W = planState.weeks[wk], mm = planModelsMap(), k = rosterKey(name), out = [...Array(7)].map(() => []);
@@ -5918,11 +5993,12 @@ function planChatterCard(wk, d, name, cell) {
     <div class="pq-head"><h3 id="pq-t">${esc(name)}</h3><span class="fx-pill" style="--pc:${D.pid === 'of' && D.both.length < 2 ? SUP_PF.OF.color : SUP_PF.MYM.color}">${pl}</span>${M || D.weak ? `<span class="pq-why ${D.st}">${esc(D.why || 'rien à signaler')}</span>` : ''}</div>
     <p class="hint" style="margin:0">${D.weak ? `<strong style="color:#f87171">Maillon faible cette semaine</strong>${wsup ? ` · suivi par ${esc(wsup.name)}` : ''} · ` : ''}${sup && sup !== wsup ? `Superviseur de suivi : ${esc(sup.name)}` : ''}${D.isNew ? ' · <span class="pc new">nouveau</span>' : ''}</p>
     <div class="pq-k">
-      <span><small>CA dernier import</small><b>${ca == null ? '—' : esc(moneyP(P, ca))}</b><em>${M ? esc(fmtRange(M.p.start, M.p.end)) : 'pas dans les imports'}</em></span>
+      <span><small>CA ${M && String(M.p.id || '').startsWith('fx14') ? '14 derniers jours' : 'dernier import'}</small><b>${ca == null ? '—' : esc(moneyP(P, ca))}</b><em>${M ? esc(fmtRange(M.p.start, M.p.end)) : 'pas dans les imports'}</em></span>
       <span><small>${D.pid === 'mym' ? 'Conversion' : 'Unlock'}</small><b>${un == null ? '—' : nf(un, 0, 0) + ' %'}</b><em>${D.unAvg ? `moyenne ${nf(D.unAvg, 0, 0)} %` : '&nbsp;'}</em></span>
-      <span><small>Note</small><b>${M ? esc(M.r.grade) : '—'}</b><em>${M ? `${M.rank}e sur ${M.of}` : '&nbsp;'}${D.h.length >= 3 ? (D.trend > 5 ? ' · en hausse ↗' : D.trend < -5 ? ' · en baisse ↘' : ' · stable') : ''}</em></span>
+      <span title="${M ? esc(gradeTitle(M.r)) : ''}"><small>Lettre</small><b class="${M ? 'g' + M.r.grade : ''}">${M ? esc(gradeTxt(M.r.grade)) : '—'}</b><em>${M ? `${M.rank}e sur ${M.of}` : '&nbsp;'}${D.h.length >= 3 ? (D.trend > 5 ? ' · en hausse ↗' : D.trend < -5 ? ' · en baisse ↘' : ' · stable') : ''}</em></span>
       <span><small>4 dernières semaines</small><b style="color:${nl ? (nl >= 2 ? '#f87171' : '#fbbf24') : 'inherit'}">${D.lt.late} retard${D.lt.late > 1 ? 's' : ''} · ${D.lt.abs} abs.</b><em>${D.pen4.length ? plural(D.pen4.length, 'pénalité', 'pénalités') : 'aucune pénalité'}</em></span>
     </div>
+    ${M ? `<div style="margin:0 0 12px">${planSafe('palier', () => palHTML(P, M.r, {noHead: true}), () => '')}</div>` : ''}
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><b>Sa semaine</b><span class="muted" style="font-size:12.5px">${esc(planWeekLabel(wk))} · ${plural(nShifts, 'shift', 'shifts')}${cgw.length ? ` · congé demandé du ${esc(absDates(cgw[0]))}, en attente de validation` : ''}</span></div>
     <div class="pq-wk">${[0, 1, 2, 3, 4, 5, 6].map(dayHTML).join('')}</div>
     ${fxPlanHTML(D)}
@@ -7100,6 +7176,7 @@ function coachBuild(wk, keepFrom, opt = {}) {
     const cand = [];
     for (const r of d.res.results) {
       if (BAD_NAME.test(r.name)) { out.excluded.push({name: r.name, pid, why: 'accès révoqué / superviseur'}); continue; }
+      if (r.grade === 'N') { out.excluded.push({name: r.name, pid, why: `NOUVEAU : moins de ${RCA.PAL_MIN_PPV} PPV envoyés`}); continue; }
       const rk = rosterKey(r.name);
       if (supKeys.includes(rk)) { out.excluded.push({name: r.name, pid, why: 'superviseur (planning des superviseurs)'}); continue; }
       const ign = coachIgn(rk, wk);
@@ -7585,6 +7662,16 @@ function fxIndex() {
         const h = hist[pid].get(k) || []; h.push({final: r.final, start: p.start, end: p.end}); hist[pid].set(k, h);
       });
     }
+    // Lettre des fiches : les 14 derniers jours (les deux derniers imports s'ils se suivent), comme pour le choix des chatteurs du lundi
+    try {
+      const ps = chronoPeriods(pid), a2 = ps[ps.length - 2], b2 = ps[ps.length - 1];
+      if (a2 && b2 && a2.end && b2.start && addDaysIso(a2.end, 1) === b2.start) {
+        const v = RCA.combinePeriods(pid, [a2, b2], {id: `fx14-${pid}`, start: a2.start, end: b2.end, name: '14 derniers jours'}), res = store.resultsFor(v);
+        const uv = res.results.map(r => r.row[FX_UK[pid]]).filter(x => x != null).sort((x, y) => x - y);
+        res.results.forEach((r, i) => { const k = keyOf(r.name); if (!k) return; const u = r.row[FX_UK[pid]];
+          perf[pid].set(k, {r, rank: i + 1, of: res.results.length, avg: res.stats.avg || {}, p: v, res, upct: u == null || !uv.length ? null : uv.filter(x => x < u).length / uv.length}); });
+      }
+    } catch (e) { console.error('[Fiches] 14 derniers jours', e); }
   }
   const late = new Map(), since = addDaysIso(wk, -28);
   for (let i = 0; i < 4; i++) for (const [, r] of planIncidents(addDaysIso(wk, -7 * i))) { const k = R.key(r.name); const x = late.get(k) || {late: 0, abs: 0}; x.late += r.late; x.abs += r.abs; late.set(k, x); }
@@ -7613,6 +7700,8 @@ const fxMonthName = ym => FX_MONTHS[+ym.slice(5, 7) - 1];
 function fxRanges(pid) {
   const W = fxWeeks(pid), out = [];
   if (!W.length) return out;
+  // Par défaut : les 14 derniers jours (même période que la lettre et le choix des chatteurs du lundi)
+  if (W.length >= 2) out.push({id: 'w2', label: '14 derniers jours', weeks: W.slice(-2), prev: W.slice(-4, -2), prevLabel: 'les 2 semaines d’avant'});
   out.push({id: 'w1', label: 'Semaine dernière', weeks: W.slice(-1), prev: W.slice(-2, -1), prevLabel: 'la semaine d’avant'});
   if (W.length >= 2) out.push({id: 'w4', label: '4 dernières semaines', weeks: W.slice(-4), prev: W.slice(-8, -4), prevLabel: 'les 4 semaines d’avant'});
   const months = [...new Set(W.map(fxMonthOf))].sort().reverse().slice(0, 4), cur = isoOf(new Date()).slice(0, 7);
@@ -7680,11 +7769,11 @@ function fxData(k, name) {
   // Pastille de la liste : rouge / orange / vert, avec la raison principale
   let st = 'g', why = '';
   if (pen4.length >= 3) { st = 'r'; why = `${pen4.length} pénalités en 4 semaines`; }
-  else if (upct != null && upct < 0.15) { st = 'r'; why = pid === 'mym' ? 'conversion trop basse' : 'unlock trop bas'; }
+  else if (main && main.r.grade === 'E') { st = 'r'; why = `urgent · ${main.r.pal.levier.title.toLowerCase()}`; }
   else if (weak) { st = 'r'; why = 'maillon faible cette semaine'; }
   else if (lt.late + lt.abs >= 2) { st = 'a'; why = `${lt.late + lt.abs} retards / absences`; }
   else if (pen4.length) { st = 'a'; why = pen4.length > 1 ? `${pen4.length} pénalités récentes` : '1 pénalité récente'; }
-  else if (upct != null && upct < 0.3) { st = 'a'; why = pid === 'mym' ? 'conversion un peu basse' : 'unlock un peu bas'; }
+  else if (main && (main.r.grade === 'D' || main.r.capped)) { st = 'a'; why = main.r.capped ? 'temps de réponse trop long' : `sous le palier 0 · ${main.r.pal.levier.title.toLowerCase()}`; }
   else if (trend > 5) why = 'en hausse ↗';
   else if (trend < -5) { st = 'a'; why = 'en baisse ↘'; }
   return {k, name, pid, both, P, main, ca, un, unAvg, uk, lt, pen4, pens: pz.pen, pri: pz.pri, good: good.slice(0, 3), bad: bad.slice(0, 3), h, trend, st, why, G, weak, isNew: isFlaggedNew(name)};
@@ -7822,7 +7911,7 @@ function fxCardHTML(d, editable) {
       <div style="min-width:0"><div class="fx-nm">${esc(d.name)}</div>
         <div class="fx-sub">${d.both.length > 1 ? `<span class="fx-pill" style="--pc:${SUP_PF.MYM.color}">MYM</span><span class="fx-pill" style="--pc:${SUP_PF.OF.color}">OF</span>` : `<span class="fx-pill">${d.pid === 'of' ? 'OF' : 'MYM'}</span>`}${first ? `Chez Redes ${fxSeniority(first, fs.bound)}` : 'Pas encore au planning'}${sup ? ` · suivi par ${esc(sup.name)}` : ''}</div>
         ${d.weak ? `<div class="fx-weak">Maillon faible cette semaine${wsup ? ` · avec ${esc(wsup.name)}` : frActive()[d.k] ? ` · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')} (sub français)` : ''}</div>` : frActive()[d.k] ? `<div class="fx-weak new">Suivi français · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')}</div>` : d.isNew ? '<div class="fx-weak new">Nouveau chatter</div>' : ''}</div>
-      <div class="fx-grade">${M ? `<b>${esc(M.r.grade)}</b><span>${M.rank}e / ${M.of}</span>` : '<b class="muted">—</b><span>pas sur cette période</span>'}</div></div>
+      <div class="fx-grade" title="${M ? esc(gradeTitle(M.r)) : ''}">${M ? `<b class="g${M.r.grade}"${M.r.grade === 'N' ? ' style="font-size:17px"' : ''}>${esc(gradeTxt(M.r.grade))}</b><span>${M.r.grade === 'N' ? 'moins de 20 PPV' : esc(GRADE_INFO[M.r.grade][0])} · ${M.rank}e / ${M.of}</span>` : '<b class="muted">—</b><span>pas sur cette période</span>'}</div></div>
     ${fxPlanHTML(d)}
     ${ranges.length ? `<div class="fx-per">${ranges.map(x => `<button type="button" class="${x === rg ? 'on' : ''}" data-fper="${x.id}">${esc(x.label)}</button>`).join('')}</div>` : ''}
     <div class="fx-rings">
@@ -7832,9 +7921,10 @@ function fxCardHTML(d, editable) {
       ${fxRing(String(np), np / 5, np === 0 ? FX_C.g : np <= 2 ? FX_C.a : FX_C.r, 'Pénalités')}</div>
     <div class="fx-expl">${rg ? `<b>${esc(rg.label)}</b> · ${esc(fmtRange(rg.weeks[0].start, rg.weeks[rg.weeks.length - 1].end))} · ${plural(rg.weeks.length, 'semaine d’import', 'semaines d’import')}${M && M.weeksIn < rg.weeks.length ? ` <span class="muted">(présent ${M.weeksIn} sur ${rg.weeks.length})</span>` : ''}` : 'Aucun import'}
       ${M ? `<span>Ventes : <strong>${esc(moneyP(d.P, ca))}</strong> de CA total sur la période${M.weeksIn > 1 ? ` (${esc(moneyP(d.P, ca / M.weeksIn))} par semaine)` : ''}${evo != null ? ` · <strong class="${evo >= 0 ? 'sc-hi' : 'sc-lo'}">${evo > 0 ? '+' : ''}${evo} %</strong> vs ${esc(rg.prevLabel)}${perWeek ? ' (en moyenne par semaine travaillée)' : ''}` : ''}</span>
-        <span>${d.pid === 'mym' ? 'Conversion' : 'Unlock'} : <strong>${unTxt}</strong>${unAvg ? ` · moyenne de l’agence ${nf(unAvg, 0, 0)} %` : ''} · note ${esc(M.r.grade)}, ${M.rank}e sur ${M.of} chatters</span>
+        <span>${d.pid === 'mym' ? 'Conversion' : 'Unlock'} : <strong>${unTxt}</strong>${unAvg ? ` · moyenne de l’agence ${nf(unAvg, 0, 0)} %` : ''} · lettre ${esc(gradeTxt(M.r.grade))}, ${M.rank}e sur ${M.of} chatters</span>
         ${M.r.row.golden != null ? `<span>Golden Ratio : <strong class="${M.r.row.golden >= 4 && M.r.row.golden <= 5 ? 'sc-hi' : M.r.row.golden < 3 || M.r.row.golden > 6 ? 'sc-lo' : 'sc-mid'}">${nf(M.r.row.golden, 0, 1)} %</strong> · cible 4 à 5 % (PPV proposés pour 100 messages)${(() => { const pr = goldenProfile(M.r.row, d.pid); return pr ? ` · <em>${esc(pr.tip)}</em>` : ''; })()}</span>` : ''}` : `<span class="muted">${esc(d.name)} n’apparaît dans aucun import de cette période.</span>`}
       <span class="muted">Retards et pénalités : 4 dernières semaines.</span></div>
+    ${M ? `<div class="fx-pal" style="margin:12px 0">${palSafe(d.P, M.r)}</div>` : ''}
     ${d.pens.length ? `<div class="fx-pens">${d.pens.slice(0, 2).map(e => `<span>${e.pts ? `−${nf(e.pts, 0, 1)} pts · ` : ''}${esc(fmtDayFr(e.date || e.wk))}${e.comment ? ` · ${esc(e.comment)}` : ''}</span>`).join('')}</div>` : ''}
     <div class="fx-duo"><div class="fx-box g"><h4>Ses forces</h4>${[...fxPerfTags(M, d.pid).good, ...d.good].slice(0, 3).map(x => `<span>${esc(x)}</span>`).join('') || '<span class="muted">Pas encore assez d’informations</span>'}</div>
       <div class="fx-box r"><h4>À travailler</h4>${[...fxPerfTags(M, d.pid).bad, ...d.bad].slice(0, 3).map(x => `<span>${esc(x)}</span>`).join('') || '<span class="muted">Rien de particulier</span>'}</div></div>
@@ -7860,7 +7950,7 @@ function fxPageHTML() {
   rows.sort(coachUI.fsort === 'az' ? (a, b) => a.name.localeCompare(b.name, 'fr') : (a, b) => order[a.st] - order[b.st] || a.name.localeCompare(b.name, 'fr'));
   const sel = rows.find(d => d.k === coachUI.fsel) || (window.innerWidth > 900 ? rows[0] : null);
   coachUI.fsel = sel ? sel.k : null; coachUI.fkeys = rows.map(d => d.k);
-  const item = d => `<button type="button" class="fx-it ${sel && sel.k === d.k ? 'sel' : ''}" data-fx="${esc(d.k)}" style="--pc:${d.pid === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}"><span class="fx-st ${d.st}"></span><span class="fx-av">${esc(fxInit(d.name))}</span><span class="fx-tx"><span class="n">${esc(d.name)}</span><span class="d">${d.both.length > 1 ? 'MYM + OF' : d.pid === 'of' ? 'OF' : 'MYM'}${d.why ? ` · ${esc(d.why)}` : ''}</span></span><span class="fx-gr">${d.main ? esc(d.main.r.grade) : '—'}</span></button>`;
+  const item = d => `<button type="button" class="fx-it ${sel && sel.k === d.k ? 'sel' : ''}" data-fx="${esc(d.k)}" style="--pc:${d.pid === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}"><span class="fx-st ${d.st}"></span><span class="fx-av">${esc(fxInit(d.name))}</span><span class="fx-tx"><span class="n">${esc(d.name)}</span><span class="d">${d.both.length > 1 ? 'MYM + OF' : d.pid === 'of' ? 'OF' : 'MYM'}${d.why ? ` · ${esc(d.why)}` : ''}</span></span><span class="fx-gr g${d.main ? d.main.r.grade : ''}" title="${d.main ? esc(gradeTitle(d.main.r)) : ''}"${d.main && d.main.r.grade === 'N' ? ' style="font-size:11px"' : ''}>${d.main ? (d.main.r.grade === 'N' ? 'NEW' : esc(d.main.r.grade)) : '—'}</span></button>`;
   const grp = (st, label) => { const l = rows.filter(d => d.st === st); return l.length ? `<div class="fx-grp">${label} · ${l.length}</div>${l.map(item).join('')}` : ''; };
   const editable = sel && !coachAs() && (Sync.canDirect() || (me && ((sel.G && sel.G.sup === me.id) || (sel.weak && sel.weak.sup === me.id))));
   return `<div class="fx-app ${sel ? 'has-sel' : ''}">
