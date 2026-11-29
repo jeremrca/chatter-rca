@@ -4509,7 +4509,7 @@ function onbApply(o, opt = {}) {
       const s = onbPickSup(o);
       if (s) { o.sup = s.id; if (Object.keys(G).length || coachState.globalStart) { G[k] = {sup: s.id, name, since: o.date < today ? today : o.date, by: 'onboarding'}; saveCoach(); } }
       else delete o.sup;
-    } else o.sup = g.sup;
+    } else if (g) o.sup = g.sup;   // retiré du suivi global : on garde le superviseur de l'onboarding (avant : plantage du planning)
   }
   return n;
 }
