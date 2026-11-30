@@ -8539,7 +8539,7 @@ function cpDayRoster(wk, d, R, dateFor) {
   for (const [ck, list] of Object.entries(W.cells || {})) {
     const [dd, s, mid] = ck.split('|'); if (+dd !== d) continue;
     const g = mid === 'mym-backup' ? 'mym' : mid === 'of-backup' ? 'of' : (mm[mid] || {}).group; if (g !== 'mym' && g !== 'of') continue;
-    const add = (n, works) => { const t = String(n || '').trim(), k = R.key(t); if (!k) return; const x = out.get(k) || {k, name: t, pf: new Set(), shifts: new Set(), present: new Set()}; x.pf.add(g); x.shifts.add(+s); if (works && !absent.has(k)) x.present.add(+s); out.set(k, x); };
+    const add = (n, works) => { const t = String(n || '').trim(), k = R.key(t); if (!k) return; const x = out.get(k) || {k, name: t, pf: new Set(), shifts: new Set(), present: new Set(), models: {}}; x.pf.add(g); x.shifts.add(+s); (x.models[+s] ||= new Set()).add(mid); if (works && !absent.has(k)) x.present.add(+s); out.set(k, x); };
     for (const e of list || []) { const rs = e.r ? String(e.r).split('/').map(x => x.trim()).filter(Boolean) : []; add(e.n, !e.a && !rs.length); rs.forEach(x => add(x, true)); }
   }
   return out;
@@ -8563,6 +8563,7 @@ function cpHistory(beforeWk) {
     for (const [sid, S] of Object.entries(W.sups || {})) for (const it of S.items || []) {
       last.set(it.k, w); const prev = streak.get(it.k); if (prev && prev.w === w) continue;
       streak.set(it.k, {w, n: prev && prev.w === addDaysIso(w, -7) ? prev.n + 1 : 1, sup: sid}); }
+    for (const [fid, F] of Object.entries(W.fr || {})) for (const it of F.items || []) { last.set(it.k, w); const prev = streak.get(it.k); if (!(prev && prev.w === w)) streak.set(it.k, {w, n: prev && prev.w === addDaysIso(w, -7) ? prev.n + 1 : 1, sup: fid}); }
     for (const [k, x] of Object.entries(W.dec || {})) dec.set(k, {...x, wk: w}); }
   for (const [w, W] of Object.entries(coachState.weeks || {})) if (w < beforeWk) for (const it of Object.values(W.items || {})) if (it.sup) { const k = R.key(it.plan || it.name); if (k && (!last.has(k) || last.get(k) < w)) last.set(k, w); }
   return {last, dec, streak};
@@ -8588,7 +8589,7 @@ function cpPool(wk) {
   const pw = cpPlanWeek(wk), R = nameResolver(), H = cpHistory(wk), pool = new Map(), today = isoOf(new Date());
   if (!pw) return {pool, H, pw};
   for (let d = 0; d < 7; d++) for (const x of cpDayRoster(pw, d, R).values()) {
-    const p = pool.get(x.k) || {k: x.k, name: x.name, pf: new Set(), cnt: {}}; x.pf.forEach(g => p.pf.add(g)); x.shifts.forEach(s => { p.cnt[s] = (p.cnt[s] || 0) + 1; }); pool.set(x.k, p);
+    const p = pool.get(x.k) || {k: x.k, name: x.name, pf: new Set(), cnt: {}, mods: {}}; x.pf.forEach(g => p.pf.add(g)); x.shifts.forEach(s => { p.cnt[s] = (p.cnt[s] || 0) + 1; }); for (const [sh, ms] of Object.entries(x.models)) for (const m of ms) (p.mods[sh + '|' + m] ||= new Set()).add(d); pool.set(x.k, p);
   }
   const gone = k => { const ig = planState.ignored || {}; const g = ig[k]; return (g && g.left && g.left <= today) || coachIgn(k, wk); };
   for (const [k, p] of pool) {
@@ -8627,14 +8628,33 @@ function cpBuild(wk, existing) {
   }
   return sups;
 }
-const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : isoOf(new Date()); return cpCoaches(wk).reduce((n, c) => { const S = (W.sups || {})[c.s.id]; const have = S ? cpItemsOn(S, day0).filter(it => cpItShift(S, it) === c.shift).length : 0; return n + Math.max(0, 3 - have); }, 0); };
+const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : isoOf(new Date()); return cpCoaches(wk).reduce((n, c) => { const S = (W.sups || {})[c.s.id]; const have = S ? cpItemsOn(S, day0).filter(it => cpItShift(S, it) === c.shift).length : 0; return n + Math.max(0, 3 - have); }, 0)
+  + cpFrList().reduce((n, f) => n + Math.max(0, CP_FR[f.id].n - cpItemsOn((W.fr || {})[f.id] || {items: []}, day0).length), 0); };
+// Subs français : 5 chatteurs par semaine, sur leurs modèles et leurs shifts (index PLAN_SHIFTS : 2 = 16h-22h, 3 = 22h-4h)
+const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}};
+const cpFrList = () => frList().filter(f => CP_FR[f.id]);
+function cpFrFill(wk, W, pool, H) {
+  const day0 = isoOf(new Date()) < wk ? wk : isoOf(new Date()), started = day0 > wk;
+  const used = new Set([...Object.values(W.sups || {}).flatMap(S => cpItemsOn(S, day0).map(it => it.k)), ...Object.values(W.fr || {}).flatMap(F => cpItemsOn(F, day0).map(it => it.k))]);
+  let added = 0;
+  for (const f of cpFrList()) {
+    const cfg = CP_FR[f.id], mods = new Set(Object.keys(f.models || {})), F = (W.fr ||= {})[f.id] ||= {items: []};
+    const onMine = p => { const days = new Set(); for (const [key, ds] of Object.entries(p.mods || {})) { const [s0, m] = key.split('|'); if (cfg.shifts.includes(+s0) && mods.has(m)) ds.forEach(x => days.add(x)); } return days.size; };
+    const shOf = p => cfg.shifts.slice().sort((a, b) => (p.cnt[b] || 0) - (p.cnt[a] || 0))[0];
+    const cands = [...pool.values()].filter(p => !used.has(p.k) && !p.block && p.type && onMine(p) > 0)
+      .sort((a, b) => b.prio - a.prio || onMine(b) - onMine(a) || a.perf.note - b.perf.note);
+    for (let i = cpItemsOn(F, day0).length; i < cfg.n && cands.length; i++) { const p = cands.shift(); used.add(p.k); added++;
+      F.items.push({k: p.k, name: p.name, type: p.type, shift: shOf(p), pid: [...p.pf][0], why: `${plural(onMine(p), 'jour', 'jours')} sur ses modèles cette semaine · ${cpWhy(H, p.k, wk)}`, ...(started ? {from: day0} : {})}); }
+  }
+  return added;
+}
 // Chatteurs actifs d'un coach un jour donné (après un arrêt en cours de semaine)
 const cpItemsOn = (S, date) => (S.items || []).filter(it => (!it.from || it.from <= date) && (!it.to || date < it.to));
 // Journée d'un coach : chatteurs prévus, remplacements du jour, 4e heure
 function cpDay(wk, d) {
   const W = cpWeek(wk); if (!W) return {};
   const R = nameResolver(), date = addDaysIso(wk, d), out = {}, taken = new Set();
-  const allWeek = new Set(Object.values(W.sups || {}).flatMap(S => (S.items || []).map(it => it.k)));
+  const allWeek = new Set([...Object.values(W.sups || {}), ...Object.values(W.fr || {})].flatMap(S => (S.items || []).map(it => it.k)));
   const pw = cpPlanWeek(wk), rosters = {}; const ros = dd => rosters[dd] ||= (pw ? cpDayRoster(pw, dd, R, addDaysIso(wk, dd)) : new Map());
   const sups = supList().filter(s => W.sups && W.sups[s.id]);
   for (const s of sups) {
@@ -8688,8 +8708,8 @@ function cpSupDayHTML(wk, s, d) {
   return `<div class="tbl-wrap" style="max-height:none"><table class="cp-tbl"><tbody>${rows.join('')}</tbody></table></div>`;
 }
 // Fin de semaine : décision par chatteur
-function cpDecHTML(wk, s) {
-  const W = cpWeek(wk), S = W && W.sups && W.sups[s.id]; if (!S || !(S.items || []).length) return '';
+function cpDecHTML(wk, s, S0) {
+  const W = cpWeek(wk), S = S0 || (W && W.sups && W.sups[s.id]); if (!W || !S || !(S.items || []).length) return '';
   const can = !coachAs() || false;
   return `<section class="panel"><h2>Ses chatteurs de la semaine · décision de fin de semaine</h2><p class="hint">Cliquez sur un prénom pour sa fiche et ses notes. En fin de semaine, choisissez la décision et écrivez pourquoi.</p>
     ${(S.items || []).map(it => { const dc = (W.dec || {})[it.k] || {}; return `<div class="cp-dec"><div>${cpChatHTML({...it, perf: cpPerf(it.k)}, wk)}${it.to ? `<div class="sub">arrêté le ${esc(fmtDayFr(it.to))}</div>` : it.from ? `<div class="sub">depuis le ${esc(fmtDayFr(it.from))}</div>` : ''}</div>
@@ -8711,7 +8731,7 @@ function cpRepartHTML(wk) {
   if (!dir) return '';
   if (!W) return `<section class="panel"><h2>Répartition de la ${esc(planWeekLabel(wk))}</h2><p class="hint">Le site propose 3 chatteurs par coach et par bloc de coaching (2 hauts de tableau + 1 maillon faible), sur sa plateforme et en shift pendant ce bloc : un sup de 10 h qui a deux blocs (par exemple 23h-3h et 5h-8h) a donc 6 chatteurs. Priorité à ceux qui n’ont jamais été coachés, puis à ceux qui attendent depuis le plus longtemps. Vous pourrez tout changer avant de valider.</p><button class="btn primary" type="button" id="cp-build">Faire la répartition</button></section>`;
   const {pool} = cpPool(wk), coaches = cpCoaches(wk), assigned = new Map();
-  for (const [sid, S] of Object.entries(W.sups || {})) for (const it of cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date()))) assigned.set(it.k, sid);
+  for (const [sid, S] of [...Object.entries(W.sups || {}), ...Object.entries(W.fr || {})]) for (const it of cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date()))) assigned.set(it.k, sid);
   const sel = (c, i, it, type) => { const opts = [...pool.values()].filter(p => p.type === type && p.shift === c.shift && (!c.pf || p.pf.has(c.pf) || (c.also && p.pf.has(c.also))) && (!assigned.has(p.k) || (it && p.k === it.k)))
       .sort((a, b) => !!a.block - !!b.block || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
     return `<select data-cps="${esc(c.s.id)}" data-csh="${c.shift}" data-cpi="${i}" data-cpt="${type}"><option value="">— aucun —</option>${opts.map(p => `<option value="${esc(p.k)}" ${it && it.k === p.k ? 'selected' : ''}>${esc(p.name)} · ${p.perf.grade} · ${p.wait >= 99 ? 'jamais coaché' : `${p.wait} sem.`}${p.block ? ` (${p.block})` : ''}</option>`).join('')}</select>`; };
@@ -8720,13 +8740,18 @@ function cpRepartHTML(wk) {
       <span class="pill ${W.status === 'validated' ? 'Strong' : 'Warning'}">${W.status === 'validated' ? `Validée${W.by ? ` par ${esc(W.by)}` : ''} · visible par les sups` : 'Brouillon · pas encore visible par les sups'}</span>
       <div style="margin-left:auto;display:flex;gap:8px">${cpEmptySlots(wk, W) ? `<button class="btn" type="button" id="cp-fill" title="Remplit seulement les places vides, sans toucher aux chatteurs déjà attribués">Compléter les ${cpEmptySlots(wk, W)} places vides</button>` : ''}${W.status !== 'validated' ? '<button class="btn ghost" type="button" id="cp-rebuild">Refaire la proposition</button><button class="btn primary" type="button" id="cp-valid">Valider la répartition</button>' : '<button class="btn ghost" type="button" id="cp-unvalid">Repasser en brouillon</button>'}</div></div>
     ${(() => { const by = new Map(); for (const c of coaches) { const x = by.get(c.s.id) || {s: c.s, bl: []}; x.bl.push(c); by.set(c.s.id, x); }
-      return `<div class="cp-tot"><strong>${coaches.length * 3} chatteurs à valider</strong> (3 par sup et par bloc de coaching) : ${[...by.values()].map(x => `<span class="cp-chip" style="--sc:${x.s.color}"><span class="g-dot" style="background:${x.s.color}"></span>${esc(x.s.name)} : <b>${x.bl.length * 3}</b> · ${x.bl.map(c => `${fmtH(c.from)}-${fmtH(c.to)}`).join(' + ')}</span>`).join('')}</div>`; })()}
+      const nfr = cpFrList().reduce((n, f) => n + CP_FR[f.id].n, 0);
+      return `<div class="cp-tot"><strong>${coaches.length * 3 + nfr} chatteurs à valider</strong> (3 par sup et par bloc de coaching${nfr ? `, ${nfr} pour les subs français` : ''}) : ${[...by.values()].map(x => `<span class="cp-chip" style="--sc:${x.s.color}"><span class="g-dot" style="background:${x.s.color}"></span>${esc(x.s.name)} : <b>${x.bl.length * 3}</b> · ${x.bl.map(c => `${fmtH(c.from)}-${fmtH(c.to)}`).join(' + ')}</span>`).join('')}</div>`; })()}
     <p class="hint">Ordre de chaque liste : jamais coaché d’abord, puis ceux qui attendent depuis le plus longtemps. Un chatteur déjà pris par un autre coach n’apparaît pas. Les changements sont enregistrés tout de suite.</p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-rep"><thead><tr><th>Coach · bloc</th><th>Chatteurs en shift</th><th>Maillon faible</th><th>Haut de tableau</th><th>Haut de tableau</th></tr></thead><tbody>
     ${coaches.map(c => { const S = (W.sups || {})[c.s.id] || {items: []}, act = cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date())).filter(it => cpItShift(S, it) === c.shift), weak = act.filter(x => x.type === 'weak'), top = act.filter(x => x.type === 'top');
       const cell = (it, i, type) => `<td>${sel(c, i, it, type)}${it ? `<div class="sub">${esc(it.why || '')}</div>${cpStatsHTML(cpPerf(it.k))}${dir ? ` <button type="button" class="linkbtn" data-cpstop="${esc(c.s.id)}|${esc(it.k)}" title="Arrêter ce chatteur à partir d’aujourd’hui et le remplacer">Stopper et remplacer</button>` : ''}` : ''}</td>`;
       return `<tr><td><span class="g-dot" style="background:${c.s.color}"></span><strong>${esc(c.s.name)}</strong> <span class="cp-role co">${fmtH(c.from)}-${fmtH(c.to)}</span><div class="sub">${c.pf ? (c.pf === 'of' ? 'OnlyFans' : 'MYM') : 'toutes plateformes'} · chatteurs ${shTxt(c)} · ${plural(c.days, 'jour', 'jours')}</div></td><td class="num">${[...pool.values()].filter(p => p.shift === c.shift && (!c.pf || p.pf.has(c.pf))).length}</td>${cell(weak[0], 0, 'weak')}${cell(top[0], 1, 'top')}${cell(top[1], 2, 'top')}</tr>`; }).join('')}
     </tbody></table></div>
+    ${cpFrList().length ? `<h3 style="margin:16px 0 6px">Subs français · 5 chatteurs par semaine sur leurs modèles</h3><div class="tbl-wrap" style="max-height:none"><table class="cp-rep"><tbody>${cpFrList().map(f => { const F = (W.fr || {})[f.id] || {items: []}, act = cpItemsOn(F, isoOf(new Date()) < wk ? wk : isoOf(new Date())), cfg = CP_FR[f.id], mods = new Set(Object.keys(f.models || {}));
+        const opts = [...pool.values()].filter(p => p.type && Object.keys(p.mods || {}).some(key => { const [s0, m] = key.split('|'); return cfg.shifts.includes(+s0) && mods.has(m); })).sort((a, b) => !!a.block - !!b.block || b.prio - a.prio || a.perf.note - b.perf.note);
+        const cell = i => { const it = act[i]; return `<td><select data-cpf="${esc(f.id)}" data-cpi="${i}"><option value="">— aucun —</option>${opts.filter(p => !assigned.has(p.k) || (it && it.k === p.k)).map(p => `<option value="${esc(p.k)}" ${it && it.k === p.k ? 'selected' : ''}>${esc(p.name)} · ${p.perf.grade} · ${p.wait >= 99 ? 'jamais coaché' : `${p.wait} sem.`}${p.block ? ` (${p.block})` : ''}</option>`).join('')}</select>${it ? `<div class="sub">${esc(it.why || '')}</div>${cpStatsHTML(cpPerf(it.k))}` : ''}</td>`; };
+        return `<tr><td><span class="g-dot" style="background:${FR_COLOR}"></span><strong>${esc(f.name)}</strong><div class="sub">${cfg.shifts.map(x => PLAN_SHIFTS[x].replace(/ /g, '')).join(' ou ')} · ${Object.keys(f.models || {}).length} modèles</div></td>${Array.from({length: cfg.n}, (_, i) => cell(i)).join('')}</tr>`; }).join('')}</tbody></table></div>` : ''}
     <p class="hint" style="margin:8px 0 0">Surveillants (aucun chatteur à coacher) : ${esc([...new Set(Object.values(CP_SURV).flatMap(x => [0, 1, 2, 3, 4, 5, 6].flatMap(d => [x.MYM(d), x.OF(d)]))) ].filter(n => !coaches.some(c => cpSameName(c.s.name, n))).join(', '))}${CP_NIGHT_M.some(n => !supList().some(s => cpSameName(s.name, n))) ? ' · <span class="sc-mid">Antonio n’est pas encore dans la liste des superviseurs : la surveillance MYM de nuit n’est pas affectée.</span>' : ''}</p></section>`;
 }
 // Vue globale (Direction) : heure par heure sur une journée, qui surveille MYM, qui surveille OF, qui coache
@@ -8778,13 +8803,16 @@ function cpPageHTML(wk) {
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
   const curWk = mondayOf(isoOf(new Date())), d = coachUI.cpDay ?? (wk === curWk ? (new Date().getDay() + 6) % 7 : 0);
   const visible = W && (W.status === 'validated' || dir);
-  const gview = dir && !me && coachUI.cpView === 'global';
-  const vsw = dir && !me ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">Planning d’un sup</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button></div>` : '';
+  const gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : null;
+  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me ? `Mon planning` : fr ? 'Mes chatteurs' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button></div>` : '';
   const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
-    if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${cpExHTML(wk, d)}</section>`;
+    if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${dir ? cpExHTML(wk, d) : ''}</section>`;
+    else if (fr) { const F = W && W.status === 'validated' && (W.fr || {})[fr.id];
+      body = !F || !(F.items || []).length ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de chatteurs pour vous cette semaine</h2><p class="hint">La Direction fait la répartition le lundi : vous recevez 5 chatteurs sur vos modèles.</p></section>`
+        : `<section class="panel"><h2 style="margin:0 0 10px"><span class="g-dot" style="background:${FR_COLOR}"></span> Mes chatteurs · ${esc(fr.name)}</h2>${cpItemsOn(F, isoOf(new Date()) < wk ? wk : isoOf(new Date())).map(it => `<div class="cp-dec" style="grid-template-columns:1fr"><div>${cpChatHTML({...it, perf: cpPerf(it.k)}, wk)}<div class="sub">${esc(PLAN_SHIFTS[it.shift] ? 'shift ' + PLAN_SHIFTS[it.shift].replace(/ /g, '') : '')} · ${esc(it.why || '')}</div></div></div>`).join('')}</section>${cpFicheHTML()}${cpDecHTML(wk, {id: fr.id, name: fr.name}, F)}`; }
     else body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
       : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
@@ -8809,9 +8837,9 @@ function bindCp(main, wk) {
     if (!v) return toast('Choisissez une décision.', true); if (!txt) return toast('Écrivez pourquoi : c’est obligatoire.', true);
     const W = cpWeek(wk); if (!W) return; (W.dec ||= {})[k] = {v, txt, by: (mySup() || {}).name || who(Sync.email()) || 'local', at: new Date().toISOString()}; saveCoach(); toast('Décision enregistrée.'); rr();
   }));
-  const build = () => { cpState().weeks[wk] = {status: 'draft', sups: cpBuild(wk), builtAt: Date.now(), dec: (cpWeek(wk) || {}).dec || {}}; saveCoach(); rr(); };
+  const build = () => { const W = cpState().weeks[wk] = {status: 'draft', sups: cpBuild(wk), builtAt: Date.now(), dec: (cpWeek(wk) || {}).dec || {}}; const {pool, H} = cpPool(wk); cpFrFill(wk, W, pool, H); saveCoach(); rr(); };
   main.querySelector('#cp-build')?.addEventListener('click', build);
-  main.querySelector('#cp-fill')?.addEventListener('click', () => { const W = cpWeek(wk), before = Object.values(W.sups || {}).reduce((n, S) => n + (S.items || []).length, 0); W.sups = cpBuild(wk, W.sups || {}); saveCoach(); const after = Object.values(W.sups).reduce((n, S) => n + (S.items || []).length, 0); toast(after > before ? `${plural(after - before, 'chatteur ajouté', 'chatteurs ajoutés')} sur les places vides.` : 'Aucun candidat libre pour les places vides.', after === before); rr(); });
+  main.querySelector('#cp-fill')?.addEventListener('click', () => { const W = cpWeek(wk), before = Object.values(W.sups || {}).reduce((n, S) => n + (S.items || []).length, 0); W.sups = cpBuild(wk, W.sups || {}); const {pool, H} = cpPool(wk); const frAdd = cpFrFill(wk, W, pool, H); saveCoach(); const after = Object.values(W.sups).reduce((n, S) => n + (S.items || []).length, 0) + frAdd; toast(after > before ? `${plural(after - before, 'chatteur ajouté', 'chatteurs ajoutés')} sur les places vides.` : 'Aucun candidat libre pour les places vides.', after === before); rr(); });
   main.querySelector('#cp-rebuild')?.addEventListener('click', async () => { if (await modal('Refaire la proposition', '<p>La répartition actuelle (avec vos changements) sera remplacée par une nouvelle proposition.</p>', 'Refaire')) build(); });
   main.querySelector('#cp-valid')?.addEventListener('click', () => { const W = cpWeek(wk); W.status = 'validated'; W.by = (mySup() || {}).name || who(Sync.email()) || ''; W.at = Date.now(); saveCoach(); toast('Répartition validée : les sups voient leur planning.'); rr(); });
   main.querySelector('#cp-unvalid')?.addEventListener('click', () => { const W = cpWeek(wk); W.status = 'draft'; saveCoach(); rr(); });
@@ -8822,6 +8850,14 @@ function bindCp(main, wk) {
     const started = today > wk;
     if (old) { if (started) old.to = today; else S.items = S.items.filter(x => x !== old); }
     const k = sl.value; if (k) { const p = cpPool(wk).pool.get(k); const H = cpHistory(wk); S.items.push({k, name: p ? p.name : k, type, shift: sh, pid: p ? (p.pf.has(S.pf) ? S.pf : [...p.pf][0]) : S.pf, why: `choisi à la main · ${cpWhy(H, k, wk)}`, ...(started ? {from: today} : {})}); }
+    saveCoach(); rr();
+  }));
+  main.querySelectorAll('[data-cpf]').forEach(sl => sl.addEventListener('change', () => {
+    const W = cpWeek(wk), fid = sl.dataset.cpf, i = +sl.dataset.cpi, today = isoOf(new Date()) < wk ? wk : isoOf(new Date()), started = today > wk;
+    const F = (W.fr ||= {})[fid] ||= {items: []}, old = cpItemsOn(F, today)[i];
+    if (old) { if (started) old.to = today; else F.items = F.items.filter(x => x !== old); }
+    const k = sl.value; if (k) { const {pool, H} = cpPool(wk), p = pool.get(k), cfg = CP_FR[fid];
+      F.items.push({k, name: p ? p.name : k, type: p ? p.type : 'top', shift: p ? cfg.shifts.slice().sort((a, b) => (p.cnt[b] || 0) - (p.cnt[a] || 0))[0] : cfg.shifts[0], pid: p ? [...p.pf][0] : '', why: `choisi à la main · ${cpWhy(H, k, wk)}`, ...(started ? {from: today} : {})}); }
     saveCoach(); rr();
   }));
   main.querySelectorAll('[data-cpstop]').forEach(b => b.addEventListener('click', async () => {
