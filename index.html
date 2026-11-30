@@ -1083,6 +1083,8 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .cp-decf{display:flex;flex-direction:column;gap:6px}.cp-decf .check{margin:0}
 .cp-rep td{vertical-align:top;padding:8px}.cp-rep select{max-width:240px}
 @media (max-width:760px){.cp-dec{grid-template-columns:1fr}}
+.cp-role{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;margin-left:8px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.cp-role.co{background:rgba(69,208,143,.15);border-color:#45d08f;color:#45d08f}.cp-role.sv{background:rgba(56,189,248,.15);border-color:#38bdf8;color:#38bdf8}
 </style>
 </head>
 <body>
@@ -5385,7 +5387,7 @@ function supPlanHTML() {
   const pfOf = k => SUP_PF[k] || {label: 'OFF ce jour', color: '#52525b'};
   const pM = supCoverage('MYM').grid[d], pO = supCoverage('OF').grid[d], all = supCoverage().grid[d], allWho = supCoverage().who[d];
   const ganttRow = r => { const {s, blocks, off} = r;
-    return `<div class="g-row" style="--pc:${pfOf(r.key).color}"><div class="g-name"><span class="g-dot" style="background:${s.color}"></span>${esc(s.name)}${onbFollowFor(s.id, dDate).map(o => `<span class="onb-tag" title="Attention, nouveau chatter à suivre ce jour-là (${esc(ONB_PF[o.pf] || '')} · ${esc(onbShiftsTxt(o))})">Nouveau : ${esc(o.name)}</span>`).join('')}${r.own && s.focusDays && s.focusDays[d] ? ' <span class="sfx" title="Focus différent de son focus habituel ce jour-là">ce jour</span>' : ''}</div>
+    return `<div class="g-row" style="--pc:${pfOf(r.key).color}"><div class="g-name"><span class="g-dot" style="background:${s.color}"></span>${esc(s.name)}${cpRoleTag(s, d, dDate)}${onbFollowFor(s.id, dDate).map(o => `<span class="onb-tag" title="Attention, nouveau chatter à suivre ce jour-là (${esc(ONB_PF[o.pf] || '')} · ${esc(onbShiftsTxt(o))})">Nouveau : ${esc(o.name)}</span>`).join('')}${r.own && s.focusDays && s.focusDays[d] ? ' <span class="sfx" title="Focus différent de son focus habituel ce jour-là">ce jour</span>' : ''}</div>
       <div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${dspActive() ? [4, 10, 16, 22].map(h => `<span class="g-dline" style="left:${h / 24 * 100}%"></span>`).join('') + DSP_PF.flatMap(([pf]) => [0, 1, 2, 3].filter(sl => dspWho(pf, sl, addDaysIso(planUI.week || thisMonday(), d)).id === s.id).map(sl => `<span class="g-dspb${dspHour(sl) >= 20 ? ' r' : ''}" style="left:${dspHour(sl) / 24 * 100}%;--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}" title="${esc(s.name)} est responsable du dispatch ${pf === 'of' ? 'OnlyFans' : 'MYM'} ${dspHour(sl)}h (réunion ${(dspHour(sl) + 23) % 24}h)">🎯 ${pf === 'of' ? 'OF' : 'MYM'} ${dspHour(sl)}h</span>`)).join('') : ''}
         ${blocks.map(b => `<div class="g-bar ${b.carry ? 'carry' : ''}" style="left:${b.start / 24 * 100}%;width:${(b.end - b.start) / 24 * 100}%;background:${s.color};color:${textOn(s.color)};--bc:${SUP_PF[b.pf].color}" title="${esc(s.name)} · ${esc(b.label)} · ${SUP_PF[b.pf].label}">${b.end - b.start >= 2.5 ? esc(b.carry ? s.days[(d + 6) % 7] : s.days[d]) : ''}</div>`).join('')}
         ${off && !blocks.length ? `<span class="g-off">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : off ? `<span class="g-off right">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : ''}
@@ -8486,6 +8488,15 @@ function cpRole(s, d, date) {
   }
   return {sh, surv, block, pf: supDayFocus(s, d) || supFocus(s) || ''};
 }
+// Étiquette du rôle du jour : Coach / Surveillant MYM / Surveillant OF (les deux si la journée est partagée)
+function cpRoleTag(s, d, date) {
+  let r; try { r = cpRole(s, d, date); } catch { return ''; }
+  if (r.off) return '';
+  const sv = [...new Set(r.surv.map(x => x.pf))].map(pf => `<span class="cp-role sv" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} : unread, coupures, absences">Surveillant ${pf === 'OF' ? 'OF' : 'MYM'}</span>`);
+  const co = r.block ? [`<span class="cp-role co" title="Coaching de ${fmtH(r.block.from)} à ${fmtH(r.block.to)}">Coach ${fmtH(r.block.from)}-${fmtH(r.block.to)}</span>`] : [];
+  return [...co, ...sv].join('') || '<span class="cp-role">Suivi</span>';
+}
+const cpRoleTxt = (s, d, date) => { try { const r = cpRole(s, d, date); return r.off ? 'OFF' : r.block && !r.surv.length ? 'coach' : r.surv.length && !r.block ? 'surveillant' : r.block ? 'coach + surveillant' : 'suivi'; } catch { return ''; } };
 const cpIsCoach = (s, wk) => [0, 1, 2, 3, 4, 5, 6].some(d => cpRole(s, d, addDaysIso(wk, d)).block);
 // Planning de la semaine (ou celle d'avant si pas encore faite)
 const cpPlanWeek = wk => planState.weeks[wk] ? wk : planState.weeks[addDaysIso(wk, -7)] ? addDaysIso(wk, -7) : null;
@@ -8677,12 +8688,12 @@ function cpPageHTML(wk) {
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
   const curWk = mondayOf(isoOf(new Date())), d = coachUI.cpDay ?? (wk === curWk ? (new Date().getDay() + 6) % 7 : 0);
   const visible = W && (W.status === 'validated' || dir);
-  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
+  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
     body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
-      : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
+      : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
   } catch (e) { console.error('[Planning sups]', e); body = `<div class="alert warn">Le planning de ${esc(s ? s.name : '')} n’a pas pu s’afficher (${esc(e.message || e)}). Le reste de la page fonctionne.</div>`; }
   let rep = ''; try { rep = cpRepartHTML(wk); } catch (e) { console.error('[Planning sups] répartition', e); rep = `<div class="alert warn">La répartition n’a pas pu s’afficher (${esc(e.message || e)}).</div>`; }
