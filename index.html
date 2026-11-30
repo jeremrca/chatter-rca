@@ -8630,7 +8630,7 @@ function cpBuild(wk, existing) {
 }
 const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : isoOf(new Date()); return cpCoaches(wk).reduce((n, c) => { const S = (W.sups || {})[c.s.id]; const have = S ? cpItemsOn(S, day0).filter(it => cpItShift(S, it) === c.shift).length : 0; return n + Math.max(0, 3 - have); }, 0)
   + cpFrList().reduce((n, f) => n + Math.max(0, CP_FR[f.id].n - cpItemsOn((W.fr || {})[f.id] || {items: []}, day0).length), 0); };
-// Subs français : 5 chatteurs par semaine, sur leurs modèles et leurs shifts (index PLAN_SHIFTS : 2 = 16h-22h, 3 = 22h-4h)
+// Subs français : 5 chatteurs par semaine, au moins 3 jours sur leurs modèles et sur leurs shifts (index PLAN_SHIFTS : 2 = 16h-22h, 3 = 22h-4h)
 const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}};
 const cpFrList = () => frList().filter(f => CP_FR[f.id]);
 function cpFrFill(wk, W, pool, H) {
@@ -8641,7 +8641,7 @@ function cpFrFill(wk, W, pool, H) {
     const cfg = CP_FR[f.id], mods = new Set(Object.keys(f.models || {})), F = (W.fr ||= {})[f.id] ||= {items: []};
     const onMine = p => { const days = new Set(); for (const [key, ds] of Object.entries(p.mods || {})) { const [s0, m] = key.split('|'); if (cfg.shifts.includes(+s0) && mods.has(m)) ds.forEach(x => days.add(x)); } return days.size; };
     const shOf = p => cfg.shifts.slice().sort((a, b) => (p.cnt[b] || 0) - (p.cnt[a] || 0))[0];
-    const cands = [...pool.values()].filter(p => !used.has(p.k) && !p.block && p.type && onMine(p) > 0)
+    const cands = [...pool.values()].filter(p => !used.has(p.k) && !p.block && p.type && onMine(p) >= 3)
       .sort((a, b) => b.prio - a.prio || onMine(b) - onMine(a) || a.perf.note - b.perf.note);
     for (let i = cpItemsOn(F, day0).length; i < cfg.n && cands.length; i++) { const p = cands.shift(); used.add(p.k); added++;
       F.items.push({k: p.k, name: p.name, type: p.type, shift: shOf(p), pid: [...p.pf][0], why: `${plural(onMine(p), 'jour', 'jours')} sur ses modèles cette semaine · ${cpWhy(H, p.k, wk)}`, ...(started ? {from: day0} : {})}); }
