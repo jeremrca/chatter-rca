@@ -1260,7 +1260,7 @@ const RCA = (() => {
     prix: ['Monter les prix', ['Unlock très haut : les prix sont sans doute trop bas.', 'Monter les prix des PPV de fin de script.', 'Proposer plus souvent.']],
     ca: ['Faire plus de CA', ['Unlock et golden à l’objectif : il manque du volume.', 'Écrire à plus de fans, relancer ceux qui ont déjà dépensé.', 'Monter les prix des PPV de fin de script.']],
     garder: ['Garder le niveau', ['Objectif atteint : garder ce rythme.', 'Montrer ses conversations aux autres chatteurs.']],
-    nouveau: [`NOUVEAU : ${PAL_NEW_DAYS} premiers jours`, ['Pas encore de lettre : arrivé dans l’agence il y a moins de 7 jours.', 'Suivre le process d’envoi des scripts dès le départ.']],
+    nouveau: [`NOUVEAU : ${PAL_NEW_DAYS} premiers jours`, ['Pas encore de lettre : onboarding il y a moins de 7 jours (fiche d’onboarding du planning).', 'Suivre le process d’envoi des scripts dès le départ.']],
     nodata: ['Pas de chiffres', ['Unlock et golden absents de l’import.']]
   };
   const palLevier = key => ({key, title: PAL_LEVIERS[key][0], todo: PAL_LEVIERS[key][1]});
@@ -2602,7 +2602,7 @@ const GRADE_INFO = RCA.PAL_INFO;
 function gradeLegend(P, s) {
   const U = P.id === 'mym' ? 'conversion' : 'unlock';
   return `<section class="glegend" aria-label="Signification des lettres">${GRADE_ORDER.map(g => `<div class="gl ${g}"><span class="badge ${g} g${g}">${g === 'N' ? 'NEW' : g}</span><div><div class="gl-t"><strong>${GRADE_INFO[g][0]}</strong></div><div class="gl-d">${esc(GRADE_INFO[g][1])}</div></div></div>`).join('')}
-    <p class="gl-note"><strong>Note sur 100</strong> : 35 points d’${P.id === 'mym' ? 'unlock (taux de conversion)' : 'unlock'} (maximum à 40 %), 35 points de golden (maximum à 4 %) et <strong>30 points de CA</strong> (maximum à 1 000 € par semaine, 2 000 € sur 14 jours ; € et $ comptés pareil). Lettre : S dès 85, A dès 70, B dès 55, C dès 40, D en dessous. Urgent (E), quelle que soit la note : unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %. ${P.id === 'mym' ? 'Temps de réponse entre 5 et 10 min : une lettre de moins ; au-delà de 10 min : D au maximum. ' : ''}Moins de ${RCA.PAL_MIN_PPV} PPV envoyés : C au maximum. NOUVEAU : les ${RCA.PAL_NEW_DAYS} premiers jours dans l’agence (premier shift au planning ou onboarding).</p></section>`;
+    <p class="gl-note"><strong>Note sur 100</strong> : 35 points d’${P.id === 'mym' ? 'unlock (taux de conversion)' : 'unlock'} (maximum à 40 %), 35 points de golden (maximum à 4 %) et <strong>30 points de CA</strong> (maximum à 1 000 € par semaine, 2 000 € sur 14 jours ; € et $ comptés pareil). Lettre : S dès 85, A dès 70, B dès 55, C dès 40, D en dessous. Urgent (E), quelle que soit la note : unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %. ${P.id === 'mym' ? 'Temps de réponse entre 5 et 10 min : une lettre de moins ; au-delà de 10 min : D au maximum. ' : ''}Moins de ${RCA.PAL_MIN_PPV} PPV envoyés : C au maximum. NOUVEAU : onboarding dans les ${RCA.PAL_NEW_DAYS} derniers jours de la période affichée (date de la fiche d’onboarding du planning).</p></section>`;
 }
 
 /* ---------- Tableau de bord ---------- */
@@ -4037,22 +4037,16 @@ function nameResolver() {
 // Même chatter ? Deux prénoms distincts de la liste « Jours OFF » (Tahiana / Tatiana) ne sont jamais confondus ;
 // la tolérance d'une lettre ne sert qu'aux fautes de frappe (prénom hors liste).
 const nameRes = (() => { let c = null, t = 0; return () => { const n = Date.now(); if (!c || n - t > 2000) { c = nameResolver(); t = n; } return c; }; })();
-// Date d'arrivée dans l'agence (règle NOUVEAU des lettres) : premier shift au planning ou date de l'onboarding, la plus ancienne.
-// Les imports seuls ne suffisent pas (un ancien chatteur peut changer de nom en passant sur MyPulse).
+// Date d'arrivée dans l'agence (règle NOUVEAU des lettres) : la date de sa fiche d'onboarding, et rien d'autre.
+// (Avant le 30/11 au soir : aussi le premier shift au planning, mais l'historique du planning est court et les prénoms
+// y varient : d'anciens chatteurs passaient pour nouveaux.)
 const joinedIdx = {stamp: '', map: new Map()};
 function joinedOf(name) {
-  const W = planState.weeks || {}, O = planState.onboard || {};
-  const stamp = Object.keys(W).length + '|' + Object.keys(O).length + '|' + Object.keys(planState.dayoff || {}).length;
+  const O = planState.onboard || {};
+  const stamp = Object.values(O).map(o => (o && o.name) + '@' + (o && o.date)).join('|') + '#' + Object.keys(planState.dayoff || {}).length;
   if (joinedIdx.stamp !== stamp) {
-    const R = nameResolver(), m = new Map(), put = (n, iso) => { const k = R.key(String(n || '').trim()); if (k && iso && (!m.has(k) || iso < m.get(k))) m.set(k, iso); };
-    for (const wk of Object.keys(W).sort()) for (const [ck, list] of Object.entries(W[wk].cells || {})) {
-      const d = Number(ck.split('|')[0]); if (!(d >= 0 && d <= 6)) continue; const iso = addDaysIso(wk, d);
-      for (const e of list || []) { put(e.n, iso); if (e.r) String(e.r).split('/').forEach(x => put(x, iso)); }
-    }
-    // Premier shift dans la 1re semaine d'historique du planning : il était sans doute là avant, ce n'est pas une arrivée
-    const w0 = Object.keys(W).sort()[0];
-    if (w0) for (const [k, iso] of [...m]) if (iso < addDaysIso(w0, 7)) m.delete(k);
-    for (const o of Object.values(O)) if (o && o.date) put(o.name, o.date);
+    const R = nameResolver(), m = new Map();
+    for (const o of Object.values(O)) if (o && o.date) { const k = R.key(String(o.name || '').trim()); if (k && (!m.has(k) || o.date < m.get(k))) m.set(k, o.date); }
     store.invalidate();
     joinedIdx.stamp = stamp; joinedIdx.map = m; joinedIdx.R = R;
   }
