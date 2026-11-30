@@ -8622,9 +8622,10 @@ function cpSupDayHTML(wk, s, d) {
   for (let h = Math.floor(role.sh.start); h < Math.ceil(role.sh.end); h++) {
     const sv = role.surv.find(x => h >= x.from && h < x.to), b = role.block, inB = b && h >= b.from && h < b.to, hh = ((h % 24) + 24) % 24;
     let what, cls;
-    if (sv) { what = `<b>Surveillance ${sv.pf === 'OF' ? 'OnlyFans' : 'MYM'}</b><div class="sub">Unread, coupures, absences, questions Discord (customs, cams), remplacements.</div>`; cls = 'cp-sv'; }
+    const svTxt = sv ? `<div class="sub">+ surveillance ${sv.pf === 'OF' ? 'OnlyFans' : 'MYM'} (unread, coupures) en continu</div>` : '';
+    if (CP_DISPATCH.includes(hh) && !inB) { const prep = [3, 9, 15, 21].includes(hh); what = prep ? `<b>Aide au dispatch · préparation</b><div class="sub">Avec le responsable du dispatch.</div>${svTxt}` : `<b>Lancement des chatteurs · mise en place</b><div class="sub"><strong>Passer dans chaque canal et motiver à voix haute.</strong> Retards, pénalités, absents.</div>${svTxt}`; cls = prep ? 'cp-dp' : 'cp-mp'; }
+    else if (sv) { what = `<b>Surveillance ${sv.pf === 'OF' ? 'OnlyFans' : 'MYM'}</b><div class="sub">Unread, coupures, absences, questions Discord (customs, cams), remplacements.</div>`; cls = 'cp-sv'; }
     else if (inB) { const i = h - b.from, r = i < 3 ? coachList[i] : o.fourth; what = `<b>Coaching${i === 3 ? ' · 4e heure' : ''}</b><div>${i < 3 ? cpChatHTML(r, wk) : r ? cpChatHTML(r, wk) : '<span class="muted">Libre : aucun nouveau ni maillon faible ce jour-là</span>'}</div>`; cls = 'cp-co'; }
-    else if (CP_DISPATCH.includes(hh)) { const prep = [3, 9, 15, 21].includes(hh); what = prep ? '<b>Préparation du dispatch</b><div class="sub">Avec le responsable du dispatch.</div>' : '<b>Mise en place</b><div class="sub"><strong>Passer dans chaque canal et motiver à voix haute.</strong> Retards, pénalités, absents.</div>'; cls = prep ? 'cp-dp' : 'cp-mp'; }
     else { what = '<b>Suivi des chatteurs</b><div class="sub">Retards, pénalités, feedbacks, remplacements.</div>'; cls = 'cp-su'; }
     rows.push(`<tr class="${cls} ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td><td>${what}</td></tr>`);
   }
