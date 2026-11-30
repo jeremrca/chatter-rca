@@ -1088,6 +1088,7 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .cp-chip{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);margin:2px 4px 2px 0}
 .cp-miss{color:#fff;background:#dc2626;font-weight:700;font-size:12px;padding:2px 8px;border-radius:99px}
 .cp-glob th{text-align:left;padding:8px 10px;font-size:12px;color:var(--muted)}
+.cp-tot{margin:10px 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 </style>
 </head>
 <body>
@@ -8476,24 +8477,38 @@ const cpWeek = wk => cpState().weeks[wk] || null;
 const cpSameName = (a, b) => normName(a || '') === normName(b || '');
 // Surveillant effectif à l'heure h (0-23) du jour d : celui du bloc en cours s'il est là ; sinon celui du bloc suivant
 // s'il est déjà arrivé ; sinon celui d'avant reste jusqu'à l'arrivée du suivant. Blocs : 3h-9h (la nuit de la veille), 9h-15h, 15h-21h, 21h-3h.
-const cpPresent = (s, d, h) => { const a = parseShift(s.days && s.days[d]); if (a && !isOff(s.days[d]) && h >= a.start && h < a.end) return true; const pd = (d + 6) % 7, b = parseShift(s.days && s.days[pd]); return !!(b && !isOff(s.days[pd]) && b.end > 24 && h + 24 >= b.start && h + 24 < b.end); };
-function cpSurvName(T, d, pf) { return T === 4 ? CP_SURV[22][pf]((d + 6) % 7) : CP_SURV[T][pf](d); }
-function cpEffSurv(d, h, pf) {
-  const pv = (d + 6) % 7;
-  const cur = h < 3 ? [22, pv] : h < 9 ? [4, d] : h < 15 ? [10, d] : h < 21 ? [16, d] : [22, d];
-  const prev = {4: [16, pv], 10: [4, d], 16: [10, d], 22: [16, cur[1]]}[cur[0]];
-  const next = {4: [10, d], 10: [16, d], 16: [22, d], 22: h < 3 ? [4, d] : [4, (d + 1) % 7]}[cur[0]];
-  for (const [T, day] of [cur, next, prev]) { const n = cpSurvName(T, day, pf), sup = n && supList().find(x => cpSameName(x.name, n)); if (sup && cpPresent(sup, d, h)) return sup; }
+// Exceptions par jour (Direction) : coachState.cplan.ex[date du début du shift] = {s: {'22|MYM': supId, …}, off: {supId: true}}
+const cpEx = date => ((cpState().ex || {})[date]) || {};
+const cpOffOn = (s, date) => !!(date && cpEx(date).off && cpEx(date).off[s.id]);
+// Présence du sup à l'heure h (0-23) du jour date (son shift du jour ou la fin de sa nuit de la veille)
+const cpPresent = (s, date, h) => {
+  const d = (parseDate(date).getDay() + 6) % 7, a = parseShift(s.days && s.days[d]);
+  if (a && !isOff(s.days[d]) && !cpOffOn(s, date) && !supOnLeave(s, date) && h >= a.start && h < a.end) return true;
+  const pd = (d + 6) % 7, pdate = addDaysIso(date, -1), b = parseShift(s.days && s.days[pd]);
+  return !!(b && !isOff(s.days[pd]) && !cpOffOn(s, pdate) && !supOnLeave(s, pdate) && b.end > 24 && h + 24 >= b.start && h + 24 < b.end);
+};
+// Nom (ou sup) prévu pour surveiller le bloc T commencé le jour date ; le bloc de 4h est la suite de la nuit de la veille
+function cpSurvSup(T, date, pf) {
+  const dt = T === 4 ? addDaysIso(date, -1) : date, TT = T === 4 ? 22 : T, d = (parseDate(dt).getDay() + 6) % 7;
+  const ov = (cpEx(dt).s || {})[TT + '|' + pf]; if (ov) { const x = supList().find(s => s.id === ov); if (x) return x; }
+  const n = CP_SURV[TT][pf](d); return n ? supList().find(x => cpSameName(x.name, n)) || null : null;
+}
+function cpEffSurv(date, h, pf) {
+  const pv = addDaysIso(date, -1), nx = addDaysIso(date, 1);
+  const cur = h < 3 ? [22, pv] : h < 9 ? [4, date] : h < 15 ? [10, date] : h < 21 ? [16, date] : [22, date];
+  const prev = {4: [16, pv], 10: [4, date], 16: [10, date], 22: [16, cur[1]]}[cur[0]];
+  const next = {4: [10, date], 10: [16, date], 16: [22, date], 22: h < 3 ? [4, date] : [4, nx]}[cur[0]];
+  for (const [T, dt] of [cur, next, prev]) { const sup = cpSurvSup(T, dt, pf); if (sup && cpPresent(sup, date, h)) return sup; }
   return null;
 }
 // Rôle du sup un jour donné : shift, surveillance, bloc de coaching
 function cpRole(s, d, date) {
   const sh = parseShift(s.days && s.days[d]);
-  if (!sh || isOff(s.days[d]) || supOnLeave(s, date)) return {off: true};
+  if (!sh || isOff(s.days[d]) || supOnLeave(s, date) || cpOffOn(s, date)) return {off: true};
   const surv = [];
   for (let h = Math.floor(sh.start); h < Math.ceil(sh.end); h++) {
-    const dd = h >= 24 ? (d + 1) % 7 : d, hh = h % 24;
-    for (const pf of ['MYM', 'OF']) { const x = cpEffSurv(dd, hh, pf); if (x && x.id === s.id) { const last = surv[surv.length - 1]; if (last && last.pf === pf && last.to === h) last.to = h + 1; else surv.push({from: h, to: h + 1, pf}); } }
+    const hh = h % 24, hdate = h >= 24 ? addDaysIso(date, 1) : date;
+    for (const pf of ['MYM', 'OF']) { const x = cpEffSurv(hdate, hh, pf); if (x && x.id === s.id) { const last = surv[surv.length - 1]; if (last && last.pf === pf && last.to === h) last.to = h + 1; else surv.push({from: h, to: h + 1, pf}); } }
   }
   // Blocs de coaching du jour (au moins 3 h, hors surveillance) : un coach de 10 h en a souvent deux, chacun avec ses chatteurs
   const blocks = [];
@@ -8704,6 +8719,8 @@ function cpRepartHTML(wk) {
   return `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Répartition de la ${esc(planWeekLabel(wk))}</h2>
       <span class="pill ${W.status === 'validated' ? 'Strong' : 'Warning'}">${W.status === 'validated' ? `Validée${W.by ? ` par ${esc(W.by)}` : ''} · visible par les sups` : 'Brouillon · pas encore visible par les sups'}</span>
       <div style="margin-left:auto;display:flex;gap:8px">${cpEmptySlots(wk, W) ? `<button class="btn" type="button" id="cp-fill" title="Remplit seulement les places vides, sans toucher aux chatteurs déjà attribués">Compléter les ${cpEmptySlots(wk, W)} places vides</button>` : ''}${W.status !== 'validated' ? '<button class="btn ghost" type="button" id="cp-rebuild">Refaire la proposition</button><button class="btn primary" type="button" id="cp-valid">Valider la répartition</button>' : '<button class="btn ghost" type="button" id="cp-unvalid">Repasser en brouillon</button>'}</div></div>
+    ${(() => { const by = new Map(); for (const c of coaches) { const x = by.get(c.s.id) || {s: c.s, bl: []}; x.bl.push(c); by.set(c.s.id, x); }
+      return `<div class="cp-tot"><strong>${coaches.length * 3} chatteurs à valider</strong> (3 par sup et par bloc de coaching) : ${[...by.values()].map(x => `<span class="cp-chip" style="--sc:${x.s.color}"><span class="g-dot" style="background:${x.s.color}"></span>${esc(x.s.name)} : <b>${x.bl.length * 3}</b> · ${x.bl.map(c => `${fmtH(c.from)}-${fmtH(c.to)}`).join(' + ')}</span>`).join('')}</div>`; })()}
     <p class="hint">Ordre de chaque liste : jamais coaché d’abord, puis ceux qui attendent depuis le plus longtemps. Un chatteur déjà pris par un autre coach n’apparaît pas. Les changements sont enregistrés tout de suite.</p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-rep"><thead><tr><th>Coach · bloc</th><th>Chatteurs en shift</th><th>Maillon faible</th><th>Haut de tableau</th><th>Haut de tableau</th></tr></thead><tbody>
     ${coaches.map(c => { const S = (W.sups || {})[c.s.id] || {items: []}, act = cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date())).filter(it => cpItShift(S, it) === c.shift), weak = act.filter(x => x.type === 'weak'), top = act.filter(x => x.type === 'top');
@@ -8741,6 +8758,20 @@ function cpGlobalHTML(wk, d) {
     <div class="tbl-wrap" style="max-height:none"><table class="cp-tbl cp-glob"><thead><tr><th>Heure</th><th>Temps</th><th>Surveillant MYM</th><th>Surveillant OF</th><th>Coachs</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <p class="hint" style="margin:10px 0 0">Les heures de dispatch, les surveillants continuent la surveillance et les coachs aident au dispatch puis lancent les chatteurs. Les rôles viennent des horaires des sups (Planning superviseurs) et du tableau des surveillants.</p>`;
 }
+// Exceptions du jour (Direction) : un surveillant remplacé, un sup absent
+function cpExHTML(wk, d) {
+  const date = addDaysIso(wk, d), ex = cpEx(date), sups = supList(), dd = (parseDate(date).getDay() + 6) % 7;
+  const working = sups.filter(s => parseShift(s.days && s.days[dd]) && !isOff(s.days[dd]));
+  const blocks = [[10, 'Journée (à partir de 9h)'], [16, 'Après-midi (à partir de 15h)'], [22, 'Nuit (à partir de 21h)']];
+  const sel = (T, pf) => { const base = CP_SURV[T][pf](dd), cur = (ex.s || {})[T + '|' + pf] || '';
+    return `<select data-cpex="${T}|${pf}"><option value="">Habituel : ${esc(base || '—')}</option>${working.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.days[dd])})</option>`).join('')}</select>`; };
+  const n = Object.keys(ex.s || {}).length + Object.keys(ex.off || {}).length;
+  return `<details class="panel" ${n ? 'open' : ''} style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Exceptions du ${esc(fmtDayFr(date))}${n ? ` · ${n}` : ''} <span class="muted" style="font-weight:400">(un sup absent, un surveillant remplacé)</span></summary>
+    <div class="tbl-wrap" style="max-height:none;margin-top:10px"><table class="cp-rep"><thead><tr><th>Surveillance</th><th>MYM</th><th>OnlyFans</th></tr></thead><tbody>
+      ${blocks.map(([T, l]) => `<tr><td>${l}</td><td>${sel(T, 'MYM')}</td><td>${sel(T, 'OF')}</td></tr>`).join('')}</tbody></table></div>
+    <div style="margin-top:10px"><strong>Absents ce jour-là</strong> <span class="hint">(leur shift qui commence ce jour-là ne compte pas ; leurs chatteurs ne sont pas coachés)</span>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${working.map(s => `<label class="check"><input type="checkbox" data-cpoff="${s.id}" ${ex.off && ex.off[s.id] ? 'checked' : ''}> ${esc(s.name)} <span class="muted">${esc(s.days[dd])}</span></label>`).join('')}</div></div></details>`;
+}
 function cpPageHTML(wk) {
   const me = mySup(), dir = coachDir(), W = cpWeek(wk);
   const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
@@ -8753,7 +8784,7 @@ function cpPageHTML(wk) {
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
-    if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}</section>`;
+    if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${cpExHTML(wk, d)}</section>`;
     else body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
       : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
@@ -8764,6 +8795,10 @@ function cpPageHTML(wk) {
 function bindCp(main, wk) {
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   main.querySelector('#cp-sup')?.addEventListener('change', e => { coachUI.cpSup = e.target.value; coachUI.cpk = null; rr(); });
+  const exOf = () => { const date = addDaysIso(wk, coachUI.cpDay ?? ((new Date().getDay() + 6) % 7)); const st = cpState(); st.ex ||= {}; return [date, st.ex[date] ||= {}]; };
+  const exClean = date => { const st = cpState(), e = st.ex[date]; if (e && !Object.keys(e.s || {}).length && !Object.keys(e.off || {}).length) delete st.ex[date]; };
+  main.querySelectorAll('[data-cpex]').forEach(sl => sl.addEventListener('change', () => { const [date, e] = exOf(); e.s ||= {}; if (sl.value) e.s[sl.dataset.cpex] = sl.value; else delete e.s[sl.dataset.cpex]; exClean(date); saveCoach(); toast('Exception enregistrée.'); rr(); }));
+  main.querySelectorAll('[data-cpoff]').forEach(cb => cb.addEventListener('change', () => { const [date, e] = exOf(); e.off ||= {}; if (cb.checked) e.off[cb.dataset.cpoff] = true; else delete e.off[cb.dataset.cpoff]; exClean(date); saveCoach(); toast(cb.checked ? 'Sup marqué absent ce jour-là.' : 'Absence retirée.'); rr(); }));
   main.querySelectorAll('[data-cpview]').forEach(b => b.addEventListener('click', () => { coachUI.cpView = b.dataset.cpview; rr(); }));
   main.querySelectorAll('[data-cpday]').forEach(b => b.addEventListener('click', () => { coachUI.cpDay = +b.dataset.cpday; rr(); }));
   main.querySelectorAll('[data-cpk]').forEach(b => b.addEventListener('click', () => { coachUI.cpk = b.dataset.cpk; coachUI.cpn = b.dataset.cpn; fxUI.filter = 'all'; render(); document.getElementById('cp-fiche')?.scrollIntoView({block: 'start'}); }));
