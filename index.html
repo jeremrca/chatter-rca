@@ -1458,6 +1458,12 @@ const RCA = (() => {
     const orig = String(c);
     let s = orig.trim();
     if (!s || /^(-|—|–|n\/?a|null|none|nd)$/i.test(s)) return {empty:true, text:s};
+    // Plusieurs montants dans la case (MyPulse, chatteur sur OF et MYM : « 698,38 EUR 258,40 USD ») : on les additionne
+    const multi = s.match(/[\d][\d\s\u00a0\u202f.,]*\s*(?:EUR|USD|€|\$)/gi);
+    if (multi && multi.length > 1 && s.replace(/[\d\s\u00a0\u202f.,+]|EUR|USD|€|\$/gi, '') === '') {
+      const parts = multi.map(x => parseCell(x));
+      if (parts.every(x => x.value != null)) return {value: r6(parts.reduce((a, x) => a + x.value, 0)), pct:false, multi:true};
+    }
     const pct = s.includes('%');
     let neg = false;
     if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
@@ -1624,7 +1630,7 @@ const RCA = (() => {
       else if (/superviseu?r|\bsup\b/i.test(name)) issues.push({sev:'warn', msg:'Superviseur : exclu par défaut'});
       else if (/\bmanager\b/i.test(name)) issues.push({sev:'warn', msg:'Manager : exclu par défaut'});
       // Devise des montants de la ligne (MyPulse « Résumé chatter ») : USD / $ = OnlyFans, EUR / € = MYM
-      const txt = cells.map(cellText).join(' '), cur = /\bUSD\b|\$/.test(txt) ? 'USD' : /\bEUR\b|€/.test(txt) ? 'EUR' : null;
+      const txt = cells.map(cellText).join(' '), hasU = /\bUSD\b|\$/.test(txt), hasE = /\bEUR\b|€/.test(txt), cur = hasU && hasE ? 'BOTH' : hasU ? 'USD' : hasE ? 'EUR' : null;
       out.push({line: r + 1, name, values, derived, issues, notes, include: false, cur});
     }
     // Même nom sur plusieurs lignes (ex. un chatter sur deux comptes) : les lignes sont fusionnées en une seule
@@ -1775,6 +1781,8 @@ const RCA = (() => {
       const grid = [['Chatter','Réactivité','Proposé','Vendu','CA PPV','CA Tips','CA Total'], ['A','140s','1173','248','4 966,31 EUR','684,48 EUR','5 650,79 EUR']];
       const map = Object.fromEntries(Object.entries(detectColumns(MYM, grid[0], sm)).map(([k, v]) => [k, v.idx]));
       const row = buildRows(MYM, grid, 0, map)[0];
+      const g2 = [grid[0], ['R','140s','100','30','571,31 EUR 238,40 USD','127,07 EUR 20,00 USD','698,38 EUR 258,40 USD']], r2 = buildRows(MYM, g2, 0, map)[0];
+      if (r2.issues.length || Math.abs(r2.values.total - 956.78) > 0.001 || r2.cur !== 'BOTH') return {pass:false, detail:`case à deux montants : ${r2.values.total} · ${r2.cur} · ${r2.issues.map(i => i.msg).join(', ')}`};
       const ok = row.values.ppv === 4966.31 && row.values.total === 5650.79 && Math.abs(row.values.conv - 21.142) < 0.01 && row.derived.conv && missingFields(MYM, map).length === 0;
       return {pass: ok, detail:`CA PPV ${fr(row.values.ppv)} €, taux calculé ${fr(row.values.conv)} %`};
     });
