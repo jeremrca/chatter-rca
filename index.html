@@ -8671,6 +8671,12 @@ function cpDay(wk, d) {
         if (cand) { taken.add(cand.y.k); rows.push({k: cand.y.k, name: cand.y.name, type: it.type, perf: cand.perf, repl: it, replWhy: why}); }
         else rows.push({...it, perf: cpPerf(it.k), missing: why});
       }
+      // Place vide (chatteur arrêté, répartition complétée en cours de semaine…) : un chatteur libre en shift, pour la journée
+      const pick = type => [...rd.values()].filter(y => y.present.has(sh) && !allWeek.has(y.k) && !taken.has(y.k) && (!S.pf || y.pf.has(S.pf)))
+        .map(y => ({y, perf: cpPerf(y.k)})).filter(z => z.perf && z.perf.grade !== 'N' && !(z.perf.ppv != null && z.perf.ppv < 20) && (type === 'weak' ? ['D', 'E'].includes(z.perf.grade) : !['D', 'E'].includes(z.perf.grade)))
+        .sort((a, b) => type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note)[0];
+      while (rows.length < 3) { const type = rows.some(r => r.type === 'weak') ? 'top' : 'weak', z = pick(type) || pick(type === 'weak' ? 'top' : 'weak'); if (!z) break;
+        taken.add(z.y.k); rows.push({k: z.y.k, name: z.y.name, type: ['D', 'E'].includes(z.perf.grade) ? 'weak' : 'top', perf: z.perf, filled: true}); }
       bl.push({b, rows: rows.sort((x, y) => (x.type === 'weak' ? 0 : 1) - (y.type === 'weak' ? 0 : 1)), rd});
     }
     out[s.id] = {role, blocks: bl};
@@ -8688,7 +8694,7 @@ function cpDay(wk, d) {
 }
 const cpSupName = id => (supList().find(s => s.id === id) || {}).name || id;
 // Une ligne chatteur (cliquable → fiche)
-const cpChatHTML = (r, wk) => r ? `<button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong>${r.type ? `<span class="rtag ${r.type === 'weak' ? 'hot' : 'newc'}">${r.type === 'weak' ? 'maillon faible' : 'haut de tableau'}</span>` : ''}${r.newc ? '<span class="rtag newc">nouveau</span>' : ''}${r.second ? '<span class="rtag">2e passage</span>' : ''}${(cpWeek(wk)?.dec || {})[r.k] ? ` <span class="vbadge ${CP_DEC[cpWeek(wk).dec[r.k].v]?.cls || ''}">${esc(CP_DEC[cpWeek(wk).dec[r.k].v]?.l || '')}</span>` : ''}</button>${r.repl ? `<div class="sub">remplace <strong>${esc(r.repl.name)}</strong> aujourd’hui (${esc(r.replWhy)})</div>` : r.missing ? `<div class="sub sc-lo">${esc(r.missing)} · aucun remplaçant libre sur ce créneau</div>` : ''}${r.perf || !r.newc ? cpStatsHTML(r.perf || cpPerf(r.k)) : ''}` : '<span class="muted">—</span>';
+const cpChatHTML = (r, wk) => r ? `<button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong>${r.type ? `<span class="rtag ${r.type === 'weak' ? 'hot' : 'newc'}">${r.type === 'weak' ? 'maillon faible' : 'haut de tableau'}</span>` : ''}${r.newc ? '<span class="rtag newc">nouveau</span>' : ''}${r.second ? '<span class="rtag">2e passage</span>' : ''}${(cpWeek(wk)?.dec || {})[r.k] ? ` <span class="vbadge ${CP_DEC[cpWeek(wk).dec[r.k].v]?.cls || ''}">${esc(CP_DEC[cpWeek(wk).dec[r.k].v]?.l || '')}</span>` : ''}</button>${r.filled ? '<div class="sub">place libre : choisi pour la journée</div>' : ''}${r.repl ? `<div class="sub">remplace <strong>${esc(r.repl.name)}</strong> aujourd’hui (${esc(r.replWhy)})</div>` : r.missing ? `<div class="sub sc-lo">${esc(r.missing)} · aucun remplaçant libre sur ce créneau</div>` : ''}${r.perf || !r.newc ? cpStatsHTML(r.perf || cpPerf(r.k)) : ''}` : '<span class="muted">—</span>';
 // Planning d'un sup, heure par heure, pour un jour
 function cpSupDayHTML(wk, s, d) {
   const date = addDaysIso(wk, d), day = cpDay(wk, d), o = day[s.id] || {role: cpRole(s, d, date), blocks: []}, role = o.role;
@@ -8816,7 +8822,7 @@ function cpPageHTML(wk) {
   const me = mySup(), dir = coachDir(), W = cpWeek(wk);
   const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
-  const curWk = mondayOf(isoOf(new Date())), d = coachUI.cpDay ?? (wk === curWk ? (new Date().getDay() + 6) % 7 : 0);
+  const curWk = mondayOf(isoOf(new Date())), today0 = (new Date().getDay() + 6) % 7, d = coachUI.cpDay ?? (wk === curWk ? (new Date().getHours() < 8 && today0 > 0 ? today0 - 1 : today0) : 0);
   const visible = W && (W.status === 'validated' || dir);
   const gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : dir && !me && coachUI.cpSup && CP_FR[coachUI.cpSup] ? frList().find(f => f.id === coachUI.cpSup) || null : null;
   const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button></div>` : '';
@@ -8838,7 +8844,7 @@ function cpPageHTML(wk) {
 function bindCp(main, wk) {
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   main.querySelector('#cp-sup')?.addEventListener('change', e => { coachUI.cpSup = e.target.value; coachUI.cpk = null; rr(); });
-  const exOf = () => { const date = addDaysIso(wk, coachUI.cpDay ?? ((new Date().getDay() + 6) % 7)); const st = cpState(); st.ex ||= {}; return [date, st.ex[date] ||= {}]; };
+  const exOf = () => { const t0 = (new Date().getDay() + 6) % 7, date = addDaysIso(wk, coachUI.cpDay ?? (new Date().getHours() < 8 && t0 > 0 ? t0 - 1 : t0)); const st = cpState(); st.ex ||= {}; return [date, st.ex[date] ||= {}]; };
   const exClean = date => { const st = cpState(), e = st.ex[date]; if (e && !Object.keys(e.s || {}).length && !Object.keys(e.off || {}).length) delete st.ex[date]; };
   main.querySelectorAll('[data-cpex]').forEach(sl => sl.addEventListener('change', () => { const [date, e] = exOf(); e.s ||= {}; if (sl.value) e.s[sl.dataset.cpex] = sl.value; else delete e.s[sl.dataset.cpex]; exClean(date); saveCoach(); toast('Exception enregistrée.'); rr(); }));
   main.querySelectorAll('[data-cpoff]').forEach(cb => cb.addEventListener('change', () => { const [date, e] = exOf(); e.off ||= {}; if (cb.checked) e.off[cb.dataset.cpoff] = true; else delete e.off[cb.dataset.cpoff]; exClean(date); saveCoach(); toast(cb.checked ? 'Sup marqué absent ce jour-là.' : 'Absence retirée.'); rr(); }));
