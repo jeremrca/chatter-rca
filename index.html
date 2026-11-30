@@ -8797,22 +8797,37 @@ function cpExHTML(wk, d) {
     <div style="margin-top:10px"><strong>Absents ce jour-là</strong> <span class="hint">(leur shift qui commence ce jour-là ne compte pas ; leurs chatteurs ne sont pas coachés)</span>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${working.map(s => `<label class="check"><input type="checkbox" data-cpoff="${s.id}" ${ex.off && ex.off[s.id] ? 'checked' : ''}> ${esc(s.name)} <span class="muted">${esc(s.days[dd])}</span></label>`).join('')}</div></div></details>`;
 }
+// Planning de coaching d'un sub français pour un jour : une heure par chatteur, pendant le shift du chatteur (pas de dispatch ni de mise en place)
+const CP_FR_START = {2: 17, 3: 23};
+function cpFrDayHTML(wk, f, d) {
+  const W = cpWeek(wk), F = W && (W.fr || {})[f.id]; if (!F) return '<p class="hint">Pas encore de chatteurs cette semaine.</p>';
+  const date = addDaysIso(wk, d), pw = cpPlanWeek(wk), R = nameResolver(), rd = pw ? cpDayRoster(pw, d, R, date) : new Map(), cfg = CP_FR[f.id] || {shifts: [3]};
+  const items = cpItemsOn(F, date).slice().sort((a, b) => (a.type === 'weak' ? 0 : 1) - (b.type === 'weak' ? 0 : 1));
+  const here = [], away = [];
+  for (const it of items) { const x = rd.get(it.k), sh = x ? [it.shift, ...cfg.shifts].find(s0 => x.present.has(s0)) : undefined;
+    if (sh != null) here.push({it, sh}); else away.push({it, why: !x ? 'pas au planning ce jour-là' : 'absent ou pas sur ses shifts ce jour-là'}); }
+  const next = {}; const rows = here.sort((a, b) => (a.sh === 3 ? 1 : 0) - (b.sh === 3 ? 1 : 0)).map(({it, sh}) => { const h = (next[sh] ??= CP_FR_START[sh] ?? 17); next[sh]++;
+    return `<tr class="cp-co"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td><td><b>Coaching</b> <span class="sub">· shift ${esc(PLAN_SHIFTS[sh].replace(/ /g, ''))}</span><div>${cpChatHTML({...it, perf: cpPerf(it.k)}, wk)}</div></td></tr>`; });
+  return `${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="cp-tbl"><tbody>${rows.join('')}</tbody></table></div>` : `<p class="hint" style="margin:0">Aucun de ses chatteurs ne travaille ce jour-là sur ses shifts.</p>`}
+    ${away.length ? `<p class="hint" style="margin:8px 0 0">Pas de coaching ce jour-là : ${away.map(x => `<strong>${esc(x.it.name)}</strong> (${esc(x.why)})`).join(', ')}.</p>` : ''}
+    <p class="hint" style="margin:8px 0 0">Une heure par chatteur, au début de son shift (dès 17h pour le 16h-22h, dès 23h pour le 22h-4h). Pas de dispatch ni de mise en place pour les subs français.</p>`;
+}
 function cpPageHTML(wk) {
   const me = mySup(), dir = coachDir(), W = cpWeek(wk);
   const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
   const curWk = mondayOf(isoOf(new Date())), d = coachUI.cpDay ?? (wk === curWk ? (new Date().getDay() + 6) % 7 : 0);
   const visible = W && (W.status === 'validated' || dir);
-  const gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : null;
-  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me ? `Mon planning` : fr ? 'Mes chatteurs' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button></div>` : '';
-  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}</select></label>` : '';
+  const gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : dir && !me && coachUI.cpSup && CP_FR[coachUI.cpSup] ? frList().find(f => f.id === coachUI.cpSup) || null : null;
+  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button></div>` : '';
+  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${!fr && x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}${cpFrList().map(f => `<option value="${f.id}" ${fr && fr.id === f.id ? 'selected' : ''}>${esc(f.name)} · sub français</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
     if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${dir ? cpExHTML(wk, d) : ''}</section>`;
-    else if (fr) { const F = W && W.status === 'validated' && (W.fr || {})[fr.id];
-      body = !F || !(F.items || []).length ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de chatteurs pour vous cette semaine</h2><p class="hint">La Direction fait la répartition le lundi : vous recevez 5 chatteurs sur vos modèles.</p></section>`
-        : `<section class="panel"><h2 style="margin:0 0 10px"><span class="g-dot" style="background:${FR_COLOR}"></span> Mes chatteurs · ${esc(fr.name)}</h2>${cpItemsOn(F, isoOf(new Date()) < wk ? wk : isoOf(new Date())).map(it => `<div class="cp-dec" style="grid-template-columns:1fr"><div>${cpChatHTML({...it, perf: cpPerf(it.k)}, wk)}<div class="sub">${esc(PLAN_SHIFTS[it.shift] ? 'shift ' + PLAN_SHIFTS[it.shift].replace(/ /g, '') : '')} · ${esc(it.why || '')}</div></div></div>`).join('')}</section>${cpFicheHTML()}${cpDecHTML(wk, {id: fr.id, name: fr.name}, F)}`; }
+    else if (fr) { const F = W && (W.status === 'validated' || dir) && (W.fr || {})[fr.id];
+      body = !F || !(F.items || []).length ? `<section class="panel empty">${supSel}<h2 style="font-size:18px">Pas encore de chatteurs ${dir ? `pour ${esc(fr.name)}` : 'pour vous'} cette semaine</h2><p class="hint">La Direction fait la répartition le lundi : vous recevez 5 chatteurs sur vos modèles.</p></section>`
+        : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${FR_COLOR}"></span> Planning ${esc(fr.name)}</h2><span class="cp-role co">Coaching · sub français</span>${supSel}</div>${days}${cpFrDayHTML(wk, fr, d)}</section>${cpFicheHTML()}${cpDecHTML(wk, {id: fr.id, name: fr.name}, F)}`; }
     else body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
       : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
