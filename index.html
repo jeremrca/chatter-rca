@@ -2230,7 +2230,9 @@ function viewLabel(v, r) { return v.type === 'week' ? weekLabel(v.a) : v.type ==
 function currentView(pid) {
   if (!platformPeriods(pid).length) return null;
   let v = ui.view[pid];
-  if (!v || (v.type === 'import' && !platformPeriods(pid).some(p => p.id === v.id))) { v = ui.view[pid] = defaultView(pid); saveUI(); }
+  // Vue enregistrée abîmée (semaine ou mois vide, import supprimé) : on revient à la vue par défaut au lieu de planter
+  const badA = v && (v.type === 'week' ? !/^\d{4}-\d{2}-\d{2}$/.test(v.a || '') : v.type === 'month' ? !/^\d{4}-\d{2}$/.test(v.a || '') : false);
+  if (!v || badA || (v.type === 'import' && !platformPeriods(pid).some(p => p.id === v.id))) { v = ui.view[pid] = defaultView(pid); saveUI(); }
   if (v.type === 'import') { const p = platformPeriods(pid).find(x => x.id === v.id); return {v, period:p, label:p.name, count:1}; }
   const r = viewRange(v);
   if (!r) return {v, period:null, label:'Plage de dates invalide', count:0};
