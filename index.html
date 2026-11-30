@@ -1093,7 +1093,7 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 <!-- ============ MOTEUR : plateformes, notation, ASV, détection et validation (sans DOM) ============ -->
 <script id="engine">
 const RCA = (() => {
-  // Depuis le 29/11/2026 : S à E = paliers unlock / golden (+ temps de réponse) ; N = nouveau (7 premiers jours dans l'agence, depuis le 30/11/2026).
+  // Depuis le 30/11/2026 : S à E = note unlock 35 + golden 35 + CA 30 (+ temps de réponse) ; N = nouveau (7 premiers jours dans l'agence, depuis le 30/11/2026).
   const GRADE_ORDER = ['S','A','B','C','D','E','N'];
   const NAME_ALIASES = ['name','chatter','chatter name','username','user name','agent','operator','employes','employe','employee','employees','employee name','chatters','full name','nom','nom du chatter','operateur','pseudo'];
 
@@ -1229,23 +1229,24 @@ const RCA = (() => {
   }
   const worseOf = (a, b) => GRADE_ORDER[Math.max(GRADE_ORDER.indexOf(a), GRADE_ORDER.indexOf(b))];
 
-  /* ---------- Paliers (lettre du chatteur, depuis le 29/11/2026) ----------
-     Un chatteur est au palier dont il atteint les DEUX seuils (unlock / conversion MYM, et golden ratio).
+  /* ---------- Lettre du chatteur (paliers le 29/11/2026, note avec le CA depuis le 30/11/2026) ----------
+     Note sur 100 = 35 pts d'unlock (max à 40 %) + 35 pts de golden (max à 4 %) + 30 pts de CA (max à 1 000 € par semaine,
+     objectif ajusté à la durée de la période ; $ et € comptés pareil). Lettre : S dès 85, A dès 70, B dès 55, C dès 40, sinon D.
      E = urgent : unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %.
      Temps de réponse (MYM) : de 5 à 10 min, une lettre de moins (jamais plus bas que D) ; au-delà de 10 min, D au maximum.
      Moins de 20 PPV envoyés sur la période : C au maximum (et pas de lettre de plus pour le CA).
      NOUVEAU (pas de lettre) : les 7 premiers jours dans l'agence (depuis le 30/11/2026 ; avant : moins de 20 PPV envoyés).
-     CA (depuis le 30/11/2026) : le quart des chatteurs au plus gros CA de la période gagne une lettre (jamais un urgent E),
-     avant la règle du temps de réponse ; à lettre égale, le CA départage. */
+     Classement : par lettre, puis par note. */
   const PAL = {S: {u: 40, g: 4}, A: {u: 30, g: 3}, B: {u: 20, g: 2}, C: {u: 15, g: 1.5}};
-  const PAL_MIN_PPV = 20, PAL_NEW_DAYS = 7, PAL_CA_TOP = 0.25, PAL_REACT_WARN = 300, PAL_REACT_BAD = 600;
+  const PAL_MIN_PPV = 20, PAL_NEW_DAYS = 7, PAL_REACT_WARN = 300, PAL_REACT_BAD = 600;
+  const PAL_W = {u: 35, g: 35, ca: 30}, PAL_CA_WEEK = 1000, PAL_CUT = {S: 85, A: 70, B: 55, C: 40};
   const PAL_BASE = {S: 85, A: 70, B: 55, C: 40, D: 25, E: 10, N: 0};
   const PAL_INFO = {
-    S: ['Objectif atteint', `Unlock ${PAL.S.u} % et golden ${PAL.S.g} % ou plus.`],
-    A: ['Palier 2', `Unlock ${PAL.A.u} % et golden ${PAL.A.g} % ou plus.`],
-    B: ['Palier 1', `Unlock ${PAL.B.u} % et golden ${PAL.B.g} % ou plus.`],
-    C: ['Palier 0', `Unlock ${PAL.C.u} % et golden 1,5 % ou plus.`],
-    D: ['Sous le palier 0', 'Un des deux chiffres sous 15 % / 1,5 %.'],
+    S: ['Objectif atteint', 'Note de 85 ou plus : unlock 40 %, golden 4 % et un bon CA.'],
+    A: ['Très bon', 'Note de 70 à 84.'],
+    B: ['Correct', 'Note de 55 à 69.'],
+    C: ['À améliorer', 'Note de 40 à 54.'],
+    D: ['Faible', 'Note sous 40.'],
     E: ['Urgent', 'Unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %.'],
     N: ['Nouveau', `NOUVEAU : ${PAL_NEW_DAYS} premiers jours dans l’agence, pas encore de lettre.`]
   };
@@ -1257,6 +1258,7 @@ const RCA = (() => {
     unlock: ['Mieux choisir le moment', ['Envoyer le PPV quand le fan est chaud, pas avant.', 'Plus de sexting entre deux PPV.', 'Après un refus : photo cadeau, relance, puis reproposer.']],
     bases: ['Les bases du process', ['D’abord la qualité : fan dispo, le chauffer avant de proposer, suivre le script.', 'Ensuite seulement, augmenter le nombre de PPV.', 'Un seul levier à la fois.']],
     prix: ['Monter les prix', ['Unlock très haut : les prix sont sans doute trop bas.', 'Monter les prix des PPV de fin de script.', 'Proposer plus souvent.']],
+    ca: ['Faire plus de CA', ['Unlock et golden à l’objectif : il manque du volume.', 'Écrire à plus de fans, relancer ceux qui ont déjà dépensé.', 'Monter les prix des PPV de fin de script.']],
     garder: ['Garder le niveau', ['Objectif atteint : garder ce rythme.', 'Montrer ses conversations aux autres chatteurs.']],
     nouveau: [`NOUVEAU : ${PAL_NEW_DAYS} premiers jours`, ['Pas encore de lettre : arrivé dans l’agence il y a moins de 7 jours.', 'Suivre le process d’envoi des scripts dès le départ.']],
     nodata: ['Pas de chiffres', ['Unlock et golden absents de l’import.']]
@@ -1264,7 +1266,7 @@ const RCA = (() => {
   const palLevier = key => ({key, title: PAL_LEVIERS[key][0], todo: PAL_LEVIERS[key][1]});
   const palFmt = v => String(Math.round(v * 10) / 10).replace('.', ',');
   const palMin = sec => { const m = Math.floor(sec / 60), s = Math.round(sec % 60); return m ? `${m} min${s ? ' ' + String(s).padStart(2, '0') : ''}` : `${s} s`; };
-  // opt.isNew : arrivé il y a moins de 7 jours · opt.caTop : dans le quart au plus gros CA de la période
+  // opt.isNew : arrivé il y a moins de 7 jours · opt.caObj : objectif de CA de la période (1 000 € par semaine)
   function palierOf(row, P, opt = {}) {
     const mym = P.id === 'mym';
     const u = (mym ? row.conv : row.unlock) ?? null;
@@ -1276,19 +1278,24 @@ const RCA = (() => {
     if (opt.isNew) return {...out, letter: 'N', base: 'N', levier: palLevier('nouveau')};
     const fewPPV = ppv != null && ppv < PAL_MIN_PPV;
     if (u == null && g == null) return {...out, letter: 'N', base: 'N', nodata: true, levier: palLevier('nodata')};
-    const ok = t => (u == null || u >= t.u) && (g == null || g >= t.g);
-    const base = (u != null && u < 10) || (g != null && g < 0.7) || ((u ?? 99) < 15 && (g ?? 99) < 1.5) ? 'E' : ['S', 'A', 'B', 'C'].find(l => ok(PAL[l])) || 'D';
+    // Note : un ratio absent de l'import compte comme l'autre (son poids est reporté)
+    const ca = Math.max(0, (mym ? row.total : row.revenue) ?? 0), caObj = opt.caObj || PAL_CA_WEEK;
+    const pu = u == null ? null : Math.min(1, u / 40), pg = g == null ? null : Math.min(1, g / 4), pc = Math.min(1, ca / caObj);
+    const ratio = pu == null ? pg : pg == null ? pu : (pu + pg) / 2;
+    const parts = {u: pu == null ? null : PAL_W.u * pu, g: pg == null ? null : PAL_W.g * pg, ca: PAL_W.ca * pc};
+    const note = Math.round(((PAL_W.u + PAL_W.g) * ratio + parts.ca) * 10) / 10;
+    Object.assign(out, {ca, caObj, note, parts});
+    const base = (u != null && u < 10) || (g != null && g < 0.7) || ((u ?? 99) < 15 && (g ?? 99) < 1.5) ? 'E' : ['S', 'A', 'B', 'C'].find(l => note >= PAL_CUT[l]) || 'D';
     let letter = base;
     if (fewPPV && GRADE_ORDER.indexOf(letter) < GRADE_ORDER.indexOf('C')) { letter = 'C'; out.fewPPV = true; out.alerts.push(`Seulement ${Math.round(ppv)} PPV envoyés sur la période (moins de ${PAL_MIN_PPV}) : lettre C au maximum.`); }
-    if (opt.caTop && !fewPPV && base !== 'E' && base !== 'S') { letter = GRADE_ORDER[GRADE_ORDER.indexOf(base) - 1]; out.caUp = true; out.alerts.push(`Dans le quart au plus gros CA de l’agence : une lettre de plus (${base} → ${letter}).`); }
     if (react != null && react > PAL_REACT_BAD) { letter = worseOf(letter, 'D'); out.alerts.push(`Temps de réponse de ${palMin(react)} : au-delà de 10 min, lettre D au maximum.`); }
     else if (react != null && react > PAL_REACT_WARN) {
       if (letter !== 'E' && letter !== 'D') letter = GRADE_ORDER[GRADE_ORDER.indexOf(letter) + 1];
       out.alerts.push(`Temps de réponse de ${palMin(react)} : entre 5 et 10 min, une lettre de moins. À noter dans le suivi.`);
     }
     if (base !== 'S') {
-      const nl = base === 'E' || base === 'D' ? 'C' : GRADE_ORDER[GRADE_ORDER.indexOf(base) - 1], t = PAL[nl];
-      out.next = {letter: nl, u: t.u, g: t.g, needU: u != null && u < t.u, needG: g != null && g < t.g};
+      const nl = base === 'E' || base === 'D' ? 'C' : GRADE_ORDER[GRADE_ORDER.indexOf(base) - 1];
+      out.next = {letter: nl, pts: Math.max(0.1, Math.round((PAL_CUT[nl] - note) * 10) / 10), u: 40, g: 4, needU: u != null && u < 40, needG: g != null && g < 4, needCA: ca < caObj};
     }
     let lk;
     if (react != null && react > PAL_REACT_BAD) lk = 'reactivite';
@@ -1299,7 +1306,8 @@ const RCA = (() => {
     else if (base === 'S') lk = react != null && react > PAL_REACT_WARN ? 'reactivite' : 'garder';
     else if (out.next.needU && out.next.needG) lk = 'bases';
     else if (out.next.needU) lk = 'unlock';
-    else lk = 'plusPPV';
+    else if (out.next.needG) lk = 'plusPPV';
+    else lk = 'ca';
     return {...out, letter, base, levier: palLevier(lk)};
   }
 
@@ -1320,7 +1328,7 @@ const RCA = (() => {
     }
     const points = r1(total);
     const pal = palierOf(row, P, opt);
-    const grade = pal.letter, scoreGrade = pal.base, capped = !pal.fewPPV && GRADE_ORDER.indexOf(grade) > GRADE_ORDER.indexOf(pal.caUp ? GRADE_ORDER[GRADE_ORDER.indexOf(scoreGrade) - 1] : scoreGrade), cap = capped ? grade : null, critical = grade === 'E';
+    const grade = pal.letter, scoreGrade = pal.base, capped = !pal.fewPPV && GRADE_ORDER.indexOf(grade) > GRADE_ORDER.indexOf(scoreGrade), cap = capped ? grade : null, critical = grade === 'E';
     const warnings = [...pal.alerts];
     if (critical) warnings.push(`Urgent : ${PAL_INFO.E[1]}`);
     let status;
@@ -1330,7 +1338,7 @@ const RCA = (() => {
     else if (grade === 'D') status = 'At risk';
     else if (grade === 'S' || grade === 'A') status = 'Strong';
     else status = 'On track';
-    return {name: row.name, row, scores, contrib, points, final: PAL_BASE[grade], scoreGrade, grade, capped, cap, critical, warnings, status, pal};
+    return {name: row.name, row, scores, contrib, points, final: grade === 'N' ? 0 : (pal.note ?? PAL_BASE[grade]), scoreGrade, grade, capped, cap, critical, warnings, status, pal};
   }
 
   // Les objectifs sont hebdomadaires (7 jours) : ils sont ajustés à la durée réelle de la période.
@@ -1345,21 +1353,17 @@ const RCA = (() => {
     const P = PLATFORMS[period.platform || 'of'], s = settingsAt(s0, period.start);
     const days = periodDays(period), factor = days / 7;
     const sc = factor === 1 ? s : {...s, targets: Object.fromEntries(Object.entries(s.targets).map(([k, v]) => [k, v * factor]))};
-    const caKey = P.id === 'mym' ? 'total' : 'revenue';
-    // Quart au plus gros CA (au moins 4 chatteurs avec un CA) : une lettre de plus
-    const caAll = period.rows.map(r => r[caKey]).filter(v => v != null && v > 0).sort((a, b) => b - a);
-    const caCut = caAll.length >= 4 ? caAll[Math.max(0, Math.ceil(caAll.length * PAL_CA_TOP) - 1)] : null;
+    const caObj = PAL_CA_WEEK * days / 7;   // objectif de CA ajusté à la durée (2 000 € sur 14 jours)
     const newCut = period.end ? new Date(utcDay(period.end) - (PAL_NEW_DAYS - 1) * 86400000).toISOString().slice(0, 10) : null;
     const results = period.rows.map(r => { let j = null; try { j = opts.joinedOf ? opts.joinedOf(r.name) : null; } catch {}
-      return scoreChatter(r, P, sc, {isNew: !!(j && newCut && j >= newCut && j <= period.end), caTop: caCut != null && r[caKey] != null && r[caKey] >= caCut}); });
-    // À lettre égale, le CA départage : jusqu'à +14,9 points au-dessus de la base de la lettre (classement seulement).
-    const cas = results.map(r => r.row[caKey]).filter(v => v != null).sort((a, b) => a - b);
-    for (const r of results) { const v = r.row[caKey];
-      if (r.grade !== 'N' && v != null && cas.length > 1) r.final = r1(r.final + 14.9 * cas.filter(x => x < v).length / (cas.length - 1)); }
-    results.sort((a,b) => b.final - a.final || a.name.localeCompare(b.name, 'fr'));
-    let lastScore = null, lastRank = 0;
+      return scoreChatter(r, P, sc, {isNew: !!(j && newCut && j >= newCut && j <= period.end), caObj}); });
+    // Classement : par lettre, puis par note
+    const gi = r => GRADE_ORDER.indexOf(r.grade);
+    results.sort((a, b) => gi(a) - gi(b) || b.final - a.final || a.name.localeCompare(b.name, 'fr'));
+    let lastKey = null, lastRank = 0;
     results.forEach((r, i) => {
-      if (r.final !== lastScore) { lastRank = i + 1; lastScore = r.final; }
+      const key = r.grade + '|' + r.final;
+      if (key !== lastKey) { lastRank = i + 1; lastKey = key; }
       r.rank = lastRank;
     });
     const n = results.length;
@@ -1698,17 +1702,17 @@ const RCA = (() => {
     const tests = [];
     const t = (name, fn) => { try { const d = fn(); tests.push({name, pass: d.pass, detail: d.detail}); } catch (e) { tests.push({name, pass:false, detail:String(e)}); } };
 
-    t('Paliers · lettre S à E selon unlock + golden (les deux seuils)', () => {
-      const L = (u, g) => scoreChatter({name:'p', ...strong, unlock:u, golden:g}, OF, s).grade;
+    t('Note · 35 unlock + 35 golden + 30 CA → lettre S à E (CA 500 € sur 1 000 €)', () => {
+      const L = (u, g) => scoreChatter({name:'p', ...strong, revenue:500, unlock:u, golden:g}, OF, s).grade;
       const got = [L(45, 4.5), L(32, 3.2), L(25, 2.5), L(16, 1.6), L(45, 1.2), L(8, 5), L(14, 1.4), L(50, 0.5)].join('');
-      return {pass: got === 'SABCDEEE', detail: `45/4,5 · 32/3,2 · 25/2,5 · 16/1,6 · 45/1,2 · 8/5 · 14/1,4 · 50/0,5 → ${got}`};
+      return {pass: got === 'SABCBEEE', detail: `45/4,5 · 32/3,2 · 25/2,5 · 16/1,6 · 45/1,2 · 8/5 · 14/1,4 · 50/0,5 → ${got}`};
     });
-    t('Paliers · le quart au plus gros CA gagne une lettre (15 000 € à 35 % / 4 % passe devant 45 % / 4 % à petit CA)', () => {
-      const R = (name, total, conv, golden) => ({name, total, conv, golden, proposed:300, sold:90, react:60});
-      const res = computePeriod({id:'t', platform:'mym', start:'2026-11-16', end:'2026-11-29', rows:[R('gros', 15000, 35, 4), R('petit', 1200, 45, 4), R('c', 2000, 25, 2.5), R('d', 1500, 25, 2.5), R('urg', 9000, 8, 3)]}, sm).results;
-      const g = n => res.find(r => r.name === n);
-      const ok = g('gros').grade === 'S' && g('petit').grade === 'S' && res[0].name === 'gros' && g('c').grade === 'B' && g('urg').grade === 'E' && !g('gros').capped;
-      return {pass: ok, detail: `35 %/4 % à 15 000 € → ${g('gros').grade} (1er : ${res[0].name}) · 45 %/4 % à 1 200 € → ${g('petit').grade} · urgent à gros CA → ${g('urg').grade}`};
+    t('Note · le CA compte pour 30 % : gros CA à petit golden en A, petit CA à bons ratios en A aussi', () => {
+      const R = (name, total, conv, golden) => ({name, total, conv, golden, proposed:100, sold:40, react:60});
+      const res = computePeriod({id:'t', platform:'mym', start:'2026-11-23', end:'2026-11-29', rows:[R('hasintsoa', 1526, 53.2, 0.8), R('njiva', 1167, 53.7, 1.4), R('petit', 260, 45.7, 4.1), R('moyen', 300, 25, 2.5), R('urg', 9000, 8, 3)]}, sm).results;
+      const g = n => res.find(r => r.name === n), c14 = computePeriod({id:'t2', platform:'mym', start:'2026-11-16', end:'2026-11-29', rows:[R('x', 1000, 40, 4)]}, sm).results[0];
+      const ok = g('hasintsoa').grade === 'A' && g('njiva').grade === 'A' && g('petit').grade === 'A' && g('moyen').grade === 'C' && g('urg').grade === 'E' && c14.final === 85;
+      return {pass: ok, detail: `53 %/0,8 % à 1 526 € → ${g('hasintsoa').grade} (${g('hasintsoa').final}) · 46 %/4,1 % à 260 € → ${g('petit').grade} (${g('petit').final}) · 25 %/2,5 % à 300 € → ${g('moyen').grade} · 1 000 € sur 14 jours → ${c14.final}`};
     });
     t('Paliers · temps de réponse MYM : 5-10 min une lettre de moins, plus de 10 min D au maximum', () => {
       const R = re => scoreChatter({name:'m', total:5000, conv:45, golden:4.5, proposed:200, sold:90, react:re}, MYM, sm);
@@ -1716,7 +1720,7 @@ const RCA = (() => {
       return {pass: a.grade === 'S' && b.grade === 'A' && b.capped && c.grade === 'D' && c.pal.levier.key === 'reactivite', detail: `2 min → ${a.grade} · 6 min 40 → ${b.grade} · 15 min → ${c.grade} (levier ${c.pal.levier.title})`};
     });
     t('Paliers · NOUVEAU les 7 premiers jours dans l’agence, et consignes selon le profil', () => {
-      const per = j => computePeriod({id:'t', platform:'mym', start:'2026-11-23', end:'2026-11-29', rows:[{name:'n', total:300, conv:50, golden:5, proposed:120, sold:60, react:60}]}, sm, {joinedOf: () => j}).results[0];
+      const per = j => computePeriod({id:'t', platform:'mym', start:'2026-11-23', end:'2026-11-29', rows:[{name:'n', total:1000, conv:50, golden:5, proposed:120, sold:60, react:60}]}, sm, {joinedOf: () => j}).results[0];
       const n = per('2026-11-24'), old = per('2026-11-20');
       if (old.grade !== 'S') return {pass:false, detail:`arrivé le 20/11 → ${old.grade}`};
       const p1 = scoreChatter({name:'x', ...strong, unlock:6, golden:3}, OF, s).pal.levier.key, p2 = scoreChatter({name:'y', ...strong, unlock:22, golden:5}, OF, s).pal.levier.key, p3 = scoreChatter({name:'z', ...strong, unlock:50, golden:2}, OF, s).pal.levier.key;
@@ -2534,7 +2538,7 @@ function columns(P) {
   return [
     {k:'rank', l:'Rang', num:true, v:r => r.rank, h:r => r.rank === 1 ? '1<sup>er</sup>' : `${r.rank}<sup>e</sup>`},
     {k:'name', l:'Chatter', v:r => r.name.toLowerCase(), h:r => `${G ? platPill(chatPlat(r)) : ''}<strong>${esc(r.name)}</strong>`},
-    {k:'final', l:'Score final', num:true, v:r => r.final, h:r => `<div class="scorecell"><span class="minibar"><i style="width:${r.final}%;background:${scColor(r.final)}"></i></span><strong>${num(r.final)}</strong></div>`},
+    {k:'final', l:'Note', num:true, v:r => (10 - GRADE_ORDER.indexOf(r.grade)) * 1000 + r.final, h:r => `<div class="scorecell"><span class="minibar"><i style="width:${r.final}%;background:${scColor(r.final)}"></i></span><strong>${num(r.final)}</strong></div>`},
     {k:'grade', l:'Grade', v:r => GRADE_ORDER.indexOf(r.grade), h:r => gradeBadge(P, r)},
     {k:'monet', l:'Monétisation / 100 msg', num:true, v:r => { const m = monetOf(P, r.row); return m ? m.val : -Infinity; }, h:r => { const m = monetOf(P, r.row); return m ? `<strong>${monetTxt(m)}</strong>${m.noT ? '<span class="sub" title="Sans les tips : le nombre de tips et de messages n’est pas dans l’import">sans tips</span>' : ''}` : '—'; }},
     ...P.kpis.filter(k => !k.hideCol).map(k => ({k:k.key, l:k.label, num:true, v:r => r.row[k.key] ?? -Infinity,
@@ -2598,7 +2602,7 @@ const GRADE_INFO = RCA.PAL_INFO;
 function gradeLegend(P, s) {
   const U = P.id === 'mym' ? 'conversion' : 'unlock';
   return `<section class="glegend" aria-label="Signification des lettres">${GRADE_ORDER.map(g => `<div class="gl ${g}"><span class="badge ${g} g${g}">${g === 'N' ? 'NEW' : g}</span><div><div class="gl-t"><strong>${GRADE_INFO[g][0]}</strong></div><div class="gl-d">${esc(GRADE_INFO[g][1])}</div></div></div>`).join('')}
-    <p class="gl-note">La lettre vient de l’${P.id === 'mym' ? 'unlock (taux de conversion)' : 'unlock'} et du golden ratio : il faut atteindre les deux seuils du palier. <strong>CA :</strong> le quart des chatteurs au plus gros CA de la période gagne une lettre (jamais un urgent), et à lettre égale le CA départage. ${P.id === 'mym' ? 'Temps de réponse entre 5 et 10 min : une lettre de moins ; au-delà de 10 min : D au maximum. ' : ''}Moins de ${RCA.PAL_MIN_PPV} PPV envoyés : C au maximum. NOUVEAU : les ${RCA.PAL_NEW_DAYS} premiers jours dans l’agence (premier shift au planning ou onboarding).</p></section>`;
+    <p class="gl-note"><strong>Note sur 100</strong> : 35 points d’${P.id === 'mym' ? 'unlock (taux de conversion)' : 'unlock'} (maximum à 40 %), 35 points de golden (maximum à 4 %) et <strong>30 points de CA</strong> (maximum à 1 000 € par semaine, 2 000 € sur 14 jours ; € et $ comptés pareil). Lettre : S dès 85, A dès 70, B dès 55, C dès 40, D en dessous. Urgent (E), quelle que soit la note : unlock sous 10 %, golden sous 0,7 %, ou les deux sous 15 % / 1,5 %. ${P.id === 'mym' ? 'Temps de réponse entre 5 et 10 min : une lettre de moins ; au-delà de 10 min : D au maximum. ' : ''}Moins de ${RCA.PAL_MIN_PPV} PPV envoyés : C au maximum. NOUVEAU : les ${RCA.PAL_NEW_DAYS} premiers jours dans l’agence (premier shift au planning ou onboarding).</p></section>`;
 }
 
 /* ---------- Tableau de bord ---------- */
@@ -2628,7 +2632,7 @@ function renderDashboard(main, P) {
       <div class="stat"><div class="k">Urgents (E)</div><div class="v" style="color:${st.grades.E ? 'var(--red)' : 'inherit'}">${st.grades.E}</div><div class="d">${st.grades.S + st.grades.A} au palier 2 ou plus</div></div>
       ${P.dashStats.map(statCell).join('')}
     </section>
-    <section class="panel"><h2>${isGeneral(P) ? 'Classement général de l’agence' : 'Classement de l’équipe'}</h2><p class="hint">Les ${st.count} chatters${isGeneral(P) ? ' OF et MYM, avec leur pastille (filtre « OF + MYM » pour n’afficher qu’une plateforme)' : ''}, classés par lettre, puis par CA à lettre égale. Cliquez sur une ligne pour voir sa fiche : chiffres, palier suivant et consignes.</p>${rankingHTML(P, 'dash')}</section>
+    <section class="panel"><h2>${isGeneral(P) ? 'Classement général de l’agence' : 'Classement de l’équipe'}</h2><p class="hint">Les ${st.count} chatters${isGeneral(P) ? ' OF et MYM, avec leur pastille (filtre « OF + MYM » pour n’afficher qu’une plateforme)' : ''}, classés par lettre, puis par note (unlock, golden et CA). Cliquez sur une ligne pour voir sa fiche : chiffres, palier suivant et consignes.</p>${rankingHTML(P, 'dash')}</section>
   </div>`;
   const draw = bindRanking(P, 'dash', res);
   main.querySelectorAll('.dist .g').forEach(b => b.addEventListener('click', () => {
@@ -2661,14 +2665,16 @@ function palHTML(P, r, opt = {}) {
   const cls = (v, t) => v == null ? '' : v >= t ? 'ok' : 'ko';
   const rt = x.react == null ? null : x.react <= 150 ? 'ok' : x.react <= 300 ? 'mid' : 'ko';
   const k = [
-    `<span class="${nx ? cls(x.u, nx.u) : 'ok'}"><small>${U}</small><b>${x.u == null ? '—' : nf(x.u, 0, 1) + ' %'}</b><em>${nx ? `palier ${nx.letter} : ${nx.u} %` : 'objectif : 40 %'}</em></span>`,
-    `<span class="${nx ? cls(x.g, nx.g) : 'ok'}"><small>Golden</small><b>${x.g == null ? '—' : nf(x.g, 0, 1) + ' %'}</b><em>${nx ? `palier ${nx.letter} : ${nf(nx.g, 0, 1)} %` : 'objectif : 4 %'}</em></span>`,
+    x.note != null ? `<span class="${x.note >= 70 ? 'ok' : x.note >= 40 ? 'mid' : 'ko'}"><small>Note</small><b>${nf(x.note, 0, 1)}</b><em>sur 100 (S dès 85, A dès 70)</em></span>` : '',
+    `<span class="${cls(x.u, 40)}"><small>${U}</small><b>${x.u == null ? '—' : nf(x.u, 0, 1) + ' %'}</b><em>objectif 40 %${x.parts && x.parts.u != null ? ` · ${nf(x.parts.u, 0, 1)} / 35 pts` : ''}</em></span>`,
+    `<span class="${cls(x.g, 4)}"><small>Golden</small><b>${x.g == null ? '—' : nf(x.g, 0, 1) + ' %'}</b><em>objectif 4 %${x.parts && x.parts.g != null ? ` · ${nf(x.parts.g, 0, 1)} / 35 pts` : ''}</em></span>`,
+    x.caObj ? `<span class="${cls(x.ca, x.caObj)}"><small>CA</small><b>${nf(x.ca, 0, 0)}</b><em>objectif ${nf(x.caObj, 0, 0)} € · ${nf(x.parts.ca, 0, 1)} / 30 pts</em></span>` : '',
     P.id === 'mym' ? `<span class="${rt || ''}"><small>Temps de réponse</small><b>${x.react == null ? '—' : esc(fmtDur(x.react))}</b><em>objectif : moins de 2 min 30</em></span>` : '',
     x.ppv != null ? `<span class="${x.ppv < RCA.PAL_MIN_PPV ? 'mid' : ''}"><small>PPV envoyés</small><b>${nf(x.ppv, 0, 0)}</b><em>${x.ppv < RCA.PAL_MIN_PPV ? `moins de ${RCA.PAL_MIN_PPV} : C au maximum` : 'sur la période'}</em></span>` : ''
   ].join('');
   const alerts = x.alerts.map(a => `<p class="hint" style="margin:6px 0 0;color:#fbbf24">⚠ ${esc(a)}</p>`).join('');
-  const nextTxt = nx && r.grade !== 'N' && GRADE_ORDER.indexOf(nx.letter) < GRADE_ORDER.indexOf(r.grade) ? `<p class="hint" style="margin:6px 0 0">Pour passer ${nx.letter} : ${[nx.needU ? `${U.toLowerCase()} à ${nx.u} %` : '', nx.needG ? `golden à ${nf(nx.g, 0, 1)} %` : ''].filter(Boolean).join(' et ') || 'garder ces chiffres'}${r.capped ? ', et un temps de réponse sous 5 min' : ''}.</p>` : '';
-  return `${opt.noHead ? '' : `<p style="margin:0"><span class="badge ${r.grade} g${r.grade}" style="vertical-align:middle">${r.grade === 'N' ? 'NEW' : r.grade}</span> <b>${esc(GRADE_INFO[r.grade][0])}</b>${r.capped ? ` <span class="muted">(${r.scoreGrade} sur unlock / golden, baissé par le temps de réponse)</span>` : ''}</p>`}
+  const nextTxt = nx && r.grade !== 'N' && r.grade !== 'E' && GRADE_ORDER.indexOf(nx.letter) < GRADE_ORDER.indexOf(r.grade) ? `<p class="hint" style="margin:6px 0 0">Pour passer ${nx.letter} : ${nf(nx.pts, 0, 1)} point${nx.pts > 1 ? 's' : ''} de plus${[nx.needU ? U.toLowerCase() : '', nx.needG ? 'golden' : '', nx.needCA ? 'CA' : ''].filter(Boolean).length ? ` (${listFr([nx.needU ? `${U.toLowerCase()} vers 40 %` : '', nx.needG ? 'golden vers 4 %' : '', nx.needCA ? 'plus de CA' : ''].filter(Boolean))})` : ''}${r.capped ? ', et un temps de réponse sous 5 min' : ''}.</p>` : '';
+  return `${opt.noHead ? '' : `<p style="margin:0"><span class="badge ${r.grade} g${r.grade}" style="vertical-align:middle">${r.grade === 'N' ? 'NEW' : r.grade}</span> <b>${esc(GRADE_INFO[r.grade][0])}</b>${r.capped ? ` <span class="muted">(${r.scoreGrade} avec la note, baissé par le temps de réponse)</span>` : ''}</p>`}
     <div class="pal-k">${k}</div>${alerts}${nextTxt}
     <div class="pal-lev" style="margin-top:8px"><b>${r.grade === 'N' ? esc(x.levier.title) : `Levier : ${esc(x.levier.title)}`}</b><ul>${x.levier.todo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
 }
@@ -2679,12 +2685,13 @@ function observations(P, r, res) {
   o.push([r.grade === 'E' ? 'crit' : r.grade === 'D' || r.grade === 'N' ? 'warn' : 'good', `${gradeTxt(r.grade)} · ${GRADE_INFO[r.grade][0]} : ${GRADE_INFO[r.grade][1]}`]);
   for (const a of x.alerts || []) o.push(['warn', a]);
   if (x.next && r.grade !== 'N') {
-    if (x.next.needU) o.push(['warn', `${U} de ${nf(x.u, 0, 1)} % : il faut ${x.next.u} % pour le palier ${x.next.letter}.`]);
-    if (x.next.needG) o.push(['warn', `Golden de ${nf(x.g, 0, 1)} % : il faut ${nf(x.next.g, 0, 1)} % pour le palier ${x.next.letter}.`]);
+    o.push(['warn', `Note ${nf(x.note, 0, 1)} / 100 : ${nf(x.next.pts, 0, 1)} point${x.next.pts > 1 ? 's' : ''} de plus pour ${x.next.letter}.`]);
+    if (x.next.needU) o.push(['warn', `${U} de ${nf(x.u, 0, 1)} % : objectif 40 %.`]);
+    if (x.next.needG) o.push(['warn', `Golden de ${nf(x.g, 0, 1)} % : objectif 4 %.`]);
   }
   if (x.levier) o.push(['info', `Levier : ${x.levier.title}. ${x.levier.todo[0]}`]);
   if (P.id === 'mym' && r.row.sold != null && r.row.proposed != null) o.push(['info', `${nf(r.row.sold, 0, 0)} ventes pour ${nf(r.row.proposed, 0, 0)} médias proposés.`]);
-  o.push(['info', `Classé ${ordinal(r.rank)} sur ${res.stats.count} (par lettre, puis par CA à lettre égale).`]);
+  o.push(['info', `Classé ${ordinal(r.rank)} sur ${res.stats.count} (par lettre, puis par note).`]);
   return o;
 }
 function renderDetail(main, P, name) {
@@ -2710,7 +2717,7 @@ function renderDetail(main, P, name) {
       </div>
       <div class="scorebox"><div class="v ${scClass(r.final)}">${num(r.final)}</div><div class="k">Score de classement / 100</div></div>
     </section>
-    <section class="panel"><h2>Palier et consignes</h2><p class="hint">La lettre vient des paliers unlock / golden${P.id === 'mym' ? ' et du temps de réponse' : ''}. Voici ce qui bloque le palier suivant et ce que le chatteur doit faire.</p>${palSafe(P, r, {noHead: true})}</section>
+    <section class="panel"><h2>Note et consignes</h2><p class="hint">La lettre vient de la note sur 100 (unlock, golden et CA)${P.id === 'mym' ? ' et du temps de réponse' : ''}. Voici ce qui manque pour la lettre suivante et ce que le chatteur doit faire.</p>${palSafe(P, r, {noHead: true})}</section>
     <section class="panel"><h2>Détail des KPI</h2><p class="hint">Ancien score pondéré (réglages ${P.name}), gardé pour information : il ne compte plus dans la lettre.</p>
       ${P.scored.filter(k => s.weights[k.key] && r.scores[k.key] != null).map(k => `<div class="kpi-row">
         <div class="lab">${k.label}</div>
@@ -3116,7 +3123,7 @@ function renderSettings(main, P) {
   main.innerHTML = topbar(P, 'Paramètres', false) + `<div class="stack">
     ${Sync.connected() && Sync.rolesConfigured() ? `<div class="alert ok">Vous êtes administrateur. Pour choisir qui d'autre peut modifier les paramètres : <a href="#${P.id}/partage">Partage des données → Qui peut modifier les paramètres</a>.</div>` : ''}
     <div class="alert ok">Ces paramètres ne s'appliquent qu'à ${P.name}. ${P.id === 'of' ? 'Les réglages MYM se trouvent dans Paramètres MYM.' : 'Les réglages OnlyFans se trouvent dans Paramètres OnlyFans.'}</div>
-    <section class="panel"><h2>Lettre des chatteurs : les paliers</h2><p class="hint">Depuis le 29 novembre 2026, la lettre ne vient plus des poids ci-dessous mais de cette grille, la même pour OnlyFans et MYM. Les poids, objectifs et barèmes servent seulement à l’ancien score pondéré, affiché pour information dans la fiche du chatteur. Les alias de colonnes restent utilisés pour les imports.</p>${gradeLegend(P, s)}</section>
+    <section class="panel"><h2>Lettre des chatteurs : la note</h2><p class="hint">Depuis le 30 novembre 2026, la lettre ne vient plus des poids ci-dessous mais de cette note, la même pour OnlyFans et MYM. Les poids, objectifs et barèmes servent seulement à l’ancien score pondéré, affiché pour information dans la fiche du chatteur. Les alias de colonnes restent utilisés pour les imports.</p>${gradeLegend(P, s)}</section>
     <section class="panel"><h2>Poids des KPI <span class="muted" style="font-weight:500;font-size:13px">· ancien score, pour information</span></h2><p class="hint">Le score final est la somme des scores de chaque KPI multipliés par leur poids.${P.kpis.some(k => k.scoring === 'info') ? ` ${listFr(P.kpis.filter(k => k.scoring === 'info').map(k => k.label))} sont affichés sans être notés.` : ''}</p>
       <div class="set-grid">${P.scored.map(k => `<label>${k.label} (%)<input type="number" step="any" min="0" max="100" data-path="weights.${k.key}" value="${s.weights[k.key]}"></label>`).join('')}</div>
       <div class="sumline ${Math.abs(wsum - 100) > 1e-6 ? 'bad' : 'good'}" id="wsum">${sumText(wsum)}</div>
