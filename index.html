@@ -1071,6 +1071,18 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .onb-dot{width:10px;height:10px;border-radius:50%;background:#22c55e;box-shadow:0 0 10px #22c55e;flex:none}
 .monet-row{background:rgba(34,197,94,.06);border-radius:8px}.monet-row .lab{font-weight:700}
 .frs-free{margin-top:14px;padding:12px 14px;border:1px dashed #f59e0b;border-radius:12px}.frs-free-h{font-weight:800;font-size:13.5px;color:#fcd34d;margin-bottom:8px}
+.cp-tbl td{padding:8px 10px;vertical-align:top;border-bottom:1px solid var(--line)}
+.cp-tbl .cp-h{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);width:120px}
+.cp-tbl tr.cp-co td:first-child{border-left:3px solid #45d08f}.cp-tbl tr.cp-sv td:first-child{border-left:3px solid #38bdf8}
+.cp-tbl tr.cp-dp td:first-child{border-left:3px solid #f59e0b}.cp-tbl tr.cp-mp td:first-child{border-left:3px solid #ef4444}.cp-tbl tr.cp-mp b{color:#f87171}
+.cp-tbl tr.cp-su td:first-child{border-left:3px solid var(--line)}.cp-tbl tr.now td{background:rgba(167,139,250,.12)}
+.cp-ch{background:none;border:0;padding:0;color:var(--text);cursor:pointer;font:inherit;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;text-align:left}
+.cp-ch:hover strong{text-decoration:underline}
+.cp-st{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;margin-top:4px;align-items:center}
+.cp-dec{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.cp-decf{display:flex;flex-direction:column;gap:6px}.cp-decf .check{margin:0}
+.cp-rep td{vertical-align:top;padding:8px}.cp-rep select{max-width:240px}
+@media (max-width:760px){.cp-dec{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -8428,6 +8440,292 @@ function renderGlobal(main, wk, head) {
   if (tab === 'cal') bindGlCalendar(main, wk); else if (tab === 'fiches') bindFx(main); else { bindGlBoard(main, wk); bindWeekSteps(main); }
 }
 
+/* ---------- Planning des sups (coaching heure par heure, depuis le 1/12/2026) ----------
+   Chaque lundi, la Direction fait la répartition : 3 chatteurs par coach (2 hauts de tableau + 1 maillon faible),
+   sur sa plateforme et en shift pendant son bloc de 4 h de coaching. La 4e heure : un nouveau (onboarding de moins de 7 jours)
+   sur son créneau, sinon un 2e passage sur le maillon faible. Chaque jour, un chatteur absent, en congé ou pas au planning
+   est remplacé pour la journée par un chatteur libre du même type. Données : coachState.cplan (clé partagée « coaching »).
+   Rotation : priorité à ceux qui attendent depuis le plus longtemps (jamais coaché d'abord) ; décision de fin de semaine :
+   En progression = peut rester 1 semaine de plus (jamais 3 d'affilée), Autonome = pause 6 semaines, Pas assez vu = prioritaire,
+   Urgent (à stopper) = ne revient que sur décision de la Direction. */
+const CP_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+// Surveillance (gestion MYM / OF : unread, coupures, absences) par bloc de dispatch, d = jour (0 = lundi) ; proposition du 28/11 validée le 30/11
+const CP_NIGHT_M = ['Antonio', 'Antonio', 'Tsiferana', 'Antonio', 'Antonio', 'Antonio', 'Antonio'], CP_NIGHT_O = ['Stephane', 'Stephane', 'Stephane', 'Stephane', 'Stephane', 'Stephane', 'Tsiry'];
+const CP_SURV = {
+  10: {MYM: d => d === 6 ? 'Ilyas' : 'Aurel', OF: d => d === 6 ? 'Safidy' : 'Jimmy'},
+  16: {MYM: d => d === 5 ? 'Safidy' : 'Joevanny', OF: d => d === 5 ? 'Fong' : 'Anselme'},
+  22: {MYM: d => CP_NIGHT_M[d], OF: d => CP_NIGHT_O[d]}
+};
+// Fenêtres de surveillance (heures depuis minuit du jour d, la nuit déborde au-delà de 24)
+const CP_WIN = [[9, 15, 10], [15, 21, 16], [21, 33, 22]];
+// Blocs de coaching possibles : [début, fin, shift des chatteurs (index PLAN_SHIFTS), décalage de jour]
+const CP_BLOCKS = [[11, 15, 1, 0], [17, 21, 2, 0], [23, 27, 3, 0], [29, 33, 0, 1]];
+const CP_DISPATCH = [3, 4, 9, 10, 15, 16, 21, 22];
+const CP_DEC = {
+  prog: {l: 'En progression', d: 'Il s’améliore sur son levier : on continue (peut rester une semaine de plus).', cls: 'v-prog'},
+  auto: {l: 'Autonome', d: 'Il n’a plus besoin de coaching : on libère sa place (pause de 6 semaines).', cls: 'v-auto'},
+  stop: {l: 'Urgent (à stopper)', d: 'Aucun progrès ou problème grave : à signaler à la Direction, arrêt possible.', cls: 'v-stop'},
+  unseen: {l: 'Pas assez vu', d: 'Chatteur absent, malade ou un problème. Pas pour un chatteur qu’on n’a pas eu le temps de voir.', cls: 'v-unseen'}
+};
+const cpState = () => (coachState.cplan ||= {weeks: {}});
+const cpWeek = wk => cpState().weeks[wk] || null;
+const cpSameName = (a, b) => normName(a || '') === normName(b || '');
+// Le sup surveille-t-il pendant la fenêtre w du jour d ?
+function cpSurvAt(s, d, T) { const S = CP_SURV[T]; if (!S) return null; for (const pf of ['MYM', 'OF']) if (cpSameName(S[pf](d), s.name)) return pf; return null; }
+// Rôle du sup un jour donné : shift, surveillance, bloc de coaching
+function cpRole(s, d, date) {
+  const sh = parseShift(s.days && s.days[d]);
+  if (!sh || isOff(s.days[d]) || supOnLeave(s, date)) return {off: true};
+  const surv = [];
+  for (const [a, b, T] of CP_WIN) { const pf = cpSurvAt(s, d, T); if (pf && Math.min(b, sh.end) - Math.max(a, sh.start) > 0) surv.push({from: Math.max(a, sh.start), to: Math.min(b, sh.end), pf}); }
+  let block = null;
+  for (const [a, b, si, dd] of CP_BLOCKS) {
+    const from = Math.max(a, sh.start), to = Math.min(b, sh.end); if (to - from < 3) continue;
+    if (surv.some(x => x.from < to && x.to > from)) continue;
+    if (!block || to - from > block.to - block.from) block = {from, to, shift: si, dd};
+  }
+  return {sh, surv, block, pf: supDayFocus(s, d) || supFocus(s) || ''};
+}
+const cpIsCoach = (s, wk) => [0, 1, 2, 3, 4, 5, 6].some(d => cpRole(s, d, addDaysIso(wk, d)).block);
+// Planning de la semaine (ou celle d'avant si pas encore faite)
+const cpPlanWeek = wk => planState.weeks[wk] ? wk : planState.weeks[addDaysIso(wk, -7)] ? addDaysIso(wk, -7) : null;
+// Chatteurs au planning d'un jour : Map clé → {name, pf:Set, shifts:Set, present:Set(shifts où il travaille vraiment)}
+function cpDayRoster(wk, d, R, dateFor) {
+  const W = planState.weeks[wk], out = new Map(), mm = planModelsMap(); if (!W) return out;
+  const date = dateFor || addDaysIso(wk, d), absent = new Set(absReqsOnDate(date).map(r => R.key(r.name)));
+  for (const [ck, list] of Object.entries(W.cells || {})) {
+    const [dd, s, mid] = ck.split('|'); if (+dd !== d) continue;
+    const g = mid === 'mym-backup' ? 'mym' : mid === 'of-backup' ? 'of' : (mm[mid] || {}).group; if (g !== 'mym' && g !== 'of') continue;
+    const add = (n, works) => { const t = String(n || '').trim(), k = R.key(t); if (!k) return; const x = out.get(k) || {k, name: t, pf: new Set(), shifts: new Set(), present: new Set()}; x.pf.add(g); x.shifts.add(+s); if (works && !absent.has(k)) x.present.add(+s); out.set(k, x); };
+    for (const e of list || []) { const rs = e.r ? String(e.r).split('/').map(x => x.trim()).filter(Boolean) : []; add(e.n, !e.a && !rs.length); rs.forEach(x => add(x, true)); }
+  }
+  return out;
+}
+// Performances 14 jours d'un chatteur (dernier import connu, OF ou MYM)
+function cpPerf(k) {
+  const X = fxIndex(), l = ['of', 'mym'].map(pid => X.perf[pid].get(k) && {pid, ...X.perf[pid].get(k)}).filter(Boolean).sort((a, b) => String(b.p.end || '').localeCompare(String(a.p.end || '')));
+  if (!l.length) return null; const m = l[0], row = m.r.row;
+  return {pid: m.pid, grade: m.r.grade, note: m.r.final, u: m.pid === 'mym' ? row.conv : row.unlock, g: row.golden, react: row.react ?? null, ppv: m.r.pal ? m.r.pal.ppv : null, end: m.p.end};
+}
+const cpCol = {u: v => v == null ? '' : v >= 35 ? 'sc-hi' : v >= 25 ? 'sc-mid' : 'sc-lo', g: v => v == null ? '' : v >= 4 ? 'sc-hi' : v >= 3 ? 'sc-mid' : 'sc-lo', r: v => v == null ? '' : v < 150 ? 'sc-hi' : v <= 300 ? 'sc-mid' : 'sc-lo'};
+function cpStatsHTML(p) {
+  if (!p) return '<span class="cp-st muted">pas de chiffres sur 14 jours</span>';
+  return `<span class="cp-st"><i class="plet ${p.grade}">${p.grade === 'N' ? 'NEW' : p.grade}</i><span class="${cpCol.u(p.u)}">unlock ${p.u == null ? '—' : nf(p.u, 0, 1) + ' %'}</span><span class="${cpCol.g(p.g)}">golden ${p.g == null ? '—' : nf(p.g, 0, 1) + ' %'}</span><span class="${cpCol.r(p.react)}">réponse ${p.react == null ? '—' : esc(fmtDur(p.react))}</span></span>`;
+}
+// Historique de coaching : dernière semaine coachée par chatteur (planning des sups + anciennes listes de maillons faibles)
+function cpHistory(beforeWk) {
+  const last = new Map(), dec = new Map(), streak = new Map(), R = nameResolver();
+  const wks = Object.keys(cpState().weeks).filter(w => w < beforeWk).sort();
+  for (const w of wks) { const W = cpState().weeks[w];
+    for (const [sid, S] of Object.entries(W.sups || {})) for (const it of S.items || []) {
+      last.set(it.k, w); const prev = streak.get(it.k); if (prev && prev.w === w) continue;
+      streak.set(it.k, {w, n: prev && prev.w === addDaysIso(w, -7) ? prev.n + 1 : 1, sup: sid}); }
+    for (const [k, x] of Object.entries(W.dec || {})) dec.set(k, {...x, wk: w}); }
+  for (const [w, W] of Object.entries(coachState.weeks || {})) if (w < beforeWk) for (const it of Object.values(W.items || {})) if (it.sup) { const k = R.key(it.plan || it.name); if (k && (!last.has(k) || last.get(k) < w)) last.set(k, w); }
+  return {last, dec, streak};
+}
+const cpWaitWeeks = (H, k, wk) => H.last.has(k) ? Math.round((parseDate(wk) - parseDate(H.last.get(k))) / (7 * 864e5)) : 99;
+const cpWhy = (H, k, wk) => { const w = cpWaitWeeks(H, k, wk); return w >= 99 ? 'jamais coaché' : w <= 1 ? 'coaché la semaine dernière' : `pas coaché depuis ${w} semaines`; };
+// Coachs de la semaine et leur créneau habituel (shift des chatteurs + plateforme)
+function cpCoaches(wk) {
+  return supList().map(s => {
+    const cnt = {}; let pf = '';
+    for (let d = 0; d < 7; d++) { const r = cpRole(s, d, addDaysIso(wk, d)); if (r.block) { const key = r.block.shift + '|' + r.block.dd; cnt[key] = (cnt[key] || 0) + 1; pf ||= r.pf; } }
+    const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; if (!best) return null;
+    const [shift, dd] = best[0].split('|').map(Number);
+    return {s, shift, dd, days: best[1], pf: pf === 'OF' ? 'of' : pf === 'MYM' ? 'mym' : '', also: supAlso(s) === 'OF' ? 'of' : supAlso(s) === 'MYM' ? 'mym' : ''};
+  }).filter(Boolean);
+}
+// Pool de la semaine : chatteurs au planning, leur shift habituel, plateformes, type (haut / faible), priorité
+function cpPool(wk) {
+  const pw = cpPlanWeek(wk), R = nameResolver(), H = cpHistory(wk), pool = new Map(), today = isoOf(new Date());
+  if (!pw) return {pool, H, pw};
+  for (let d = 0; d < 7; d++) for (const x of cpDayRoster(pw, d, R).values()) {
+    const p = pool.get(x.k) || {k: x.k, name: x.name, pf: new Set(), cnt: {}}; x.pf.forEach(g => p.pf.add(g)); x.shifts.forEach(s => { p.cnt[s] = (p.cnt[s] || 0) + 1; }); pool.set(x.k, p);
+  }
+  const gone = k => { const ig = planState.ignored || {}; const g = ig[k]; return (g && g.left && g.left <= today) || coachIgn(k, wk); };
+  for (const [k, p] of pool) {
+    const perf = cpPerf(k), d = H.dec.get(k), st = H.streak.get(k), wait = cpWaitWeeks(H, k, wk), j = joinedOf(p.name);
+    p.shift = +Object.entries(p.cnt).sort((a, b) => b[1] - a[1])[0][0]; p.perf = perf; p.wait = wait;
+    p.type = !perf || perf.grade === 'N' ? null : perf.grade === 'D' || perf.grade === 'E' ? 'weak' : 'top';
+    p.newc = !!(j && j >= addDaysIso(wk, -6));
+    p.block = gone(k) ? 'parti ou indisponible' : p.newc ? 'nouveau (4e heure)' : !p.type ? 'pas de chiffres sur 14 jours'
+      : perf.ppv != null && perf.ppv < 20 ? 'moins de 20 PPV sur 14 jours'
+      : d && d.v === 'stop' ? 'décision « Urgent (à stopper) » : la Direction décide'
+      : d && d.v === 'auto' && cpWaitWeeks(H, k, wk) < 6 ? 'autonome (pause de 6 semaines)'
+      : wait <= 1 && !(d && d.v === 'prog' && !(st && st.n >= 2)) && !(d && d.v === 'unseen') ? 'coaché la semaine dernière' : '';
+    p.cont = wait <= 1 && d && d.v === 'prog' && !(st && st.n >= 2) ? st && st.sup : null;
+    p.prio = (d && d.v === 'unseen' && wait <= 1 ? 120 : Math.min(wait, 99)) ;
+  }
+  return {pool, H, pw};
+}
+// Répartition proposée (le lundi, bouton « Faire la répartition »)
+function cpBuild(wk) {
+  const {pool, H} = cpPool(wk), coaches = cpCoaches(wk), used = new Set(), sups = {};
+  const fits = (c, p) => p.shift === c.shift && (!c.pf || p.pf.has(c.pf) || (c.also && p.pf.has(c.also)));
+  const cands = (c, type) => [...pool.values()].filter(p => !used.has(p.k) && !p.block && p.type === type && fits(c, p))
+    .sort((a, b) => (b.cont === c.s.id) - (a.cont === c.s.id) || (b.pf.has(c.pf) - a.pf.has(c.pf)) || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
+  // Les coachs qui ont le moins de candidats choisissent en premier
+  const order = coaches.slice().sort((a, b) => cands(a, 'top').length + cands(a, 'weak').length - cands(b, 'top').length - cands(b, 'weak').length);
+  for (const c of order) {
+    const items = [];
+    const take = type => { const p = cands(c, type)[0]; if (!p) return; used.add(p.k); items.push({k: p.k, name: p.name, type, pid: p.pf.has(c.pf) ? c.pf : [...p.pf][0], why: p.cont === c.s.id ? 'en progression : 2e semaine' : cpWhy(H, p.k, wk)}); };
+    take('weak'); take('top'); take('top');
+    sups[c.s.id] = {shift: c.shift, dd: c.dd, pf: c.pf, items};
+  }
+  return sups;
+}
+// Chatteurs actifs d'un coach un jour donné (après un arrêt en cours de semaine)
+const cpItemsOn = (S, date) => (S.items || []).filter(it => (!it.from || it.from <= date) && (!it.to || date < it.to));
+// Journée d'un coach : chatteurs prévus, remplacements du jour, 4e heure
+function cpDay(wk, d) {
+  const W = cpWeek(wk); if (!W) return {};
+  const R = nameResolver(), date = addDaysIso(wk, d), out = {}, taken = new Set();
+  const allWeek = new Set(Object.values(W.sups || {}).flatMap(S => (S.items || []).map(it => it.k)));
+  const pw = cpPlanWeek(wk), rosters = {}; const ros = dd => rosters[dd] ||= (pw ? cpDayRoster(pw, dd, R, addDaysIso(wk, dd)) : new Map());
+  const sups = supList().filter(s => W.sups && W.sups[s.id]);
+  for (const s of sups) {
+    const S = W.sups[s.id], role = cpRole(s, d, date); if (!role.block) { out[s.id] = {role, rows: []}; continue; }
+    const rd = ros(Math.min(6, d + role.block.dd)), sh = role.block.shift, rows = [];
+    for (const it of cpItemsOn(S, date)) {
+      const x = rd.get(it.k), here = x && x.present.has(sh);
+      if (here) { rows.push({...it, perf: cpPerf(it.k)}); taken.add(it.k); continue; }
+      const why = !x ? 'pas au planning ce jour-là' : x.shifts.has(sh) ? 'absent ou en congé' : 'pas sur ce créneau ce jour-là';
+      const cand = [...rd.values()].filter(y => y.present.has(sh) && !allWeek.has(y.k) && !taken.has(y.k) && (!S.pf || y.pf.has(S.pf)))
+        .map(y => ({y, perf: cpPerf(y.k)})).filter(z => z.perf && z.perf.grade !== 'N' && !(z.perf.ppv != null && z.perf.ppv < 20) && (it.type === 'weak' ? ['D', 'E'].includes(z.perf.grade) : !['D', 'E'].includes(z.perf.grade)))
+        .sort((a, b) => it.type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note)[0];
+      if (cand) { taken.add(cand.y.k); rows.push({k: cand.y.k, name: cand.y.name, type: it.type, perf: cand.perf, repl: it, replWhy: why}); }
+      else rows.push({...it, perf: cpPerf(it.k), missing: why});
+    }
+    out[s.id] = {role, rows, rd};
+  }
+  // 4e heure : un nouveau (onboarding de moins de 7 jours) sur le créneau, sinon 2e passage sur le maillon faible
+  const news = onbList().filter(o => o.date && o.date <= date && o.date >= addDaysIso(date, -6));
+  for (const s of sups) {
+    const o = out[s.id]; if (!o.role.block) continue;
+    const rd = o.rd, sh = o.role.block.shift, pf = W.sups[s.id].pf;
+    const n = news.find(x => { const k = R.key(x.name); return k && !taken.has(k) && (!pf || x.pf === pf) && ((rd.get(k) && rd.get(k).present.has(sh)) || (x.shifts || []).map(Number).includes(sh)); });
+    if (n) { taken.add(R.key(n.name)); o.fourth = {k: R.key(n.name), name: n.name, newc: true, since: n.date}; }
+    else { const w = o.rows.find(r => r.type === 'weak' && !r.missing); o.fourth = w ? {...w, second: true} : null; }
+  }
+  return out;
+}
+const cpSupName = id => (supList().find(s => s.id === id) || {}).name || id;
+// Une ligne chatteur (cliquable → fiche)
+const cpChatHTML = (r, wk) => r ? `<button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong>${r.type ? `<span class="rtag ${r.type === 'weak' ? 'hot' : 'newc'}">${r.type === 'weak' ? 'maillon faible' : 'haut de tableau'}</span>` : ''}${r.newc ? '<span class="rtag newc">nouveau</span>' : ''}${r.second ? '<span class="rtag">2e passage</span>' : ''}${(cpWeek(wk)?.dec || {})[r.k] ? ` <span class="vbadge ${CP_DEC[cpWeek(wk).dec[r.k].v]?.cls || ''}">${esc(CP_DEC[cpWeek(wk).dec[r.k].v]?.l || '')}</span>` : ''}</button>${r.repl ? `<div class="sub">remplace <strong>${esc(r.repl.name)}</strong> aujourd’hui (${esc(r.replWhy)})</div>` : r.missing ? `<div class="sub sc-lo">${esc(r.missing)} · aucun remplaçant libre sur ce créneau</div>` : ''}${r.perf || !r.newc ? cpStatsHTML(r.perf || cpPerf(r.k)) : ''}` : '<span class="muted">—</span>';
+// Planning d'un sup, heure par heure, pour un jour
+function cpSupDayHTML(wk, s, d) {
+  const date = addDaysIso(wk, d), day = cpDay(wk, d), o = day[s.id] || {role: cpRole(s, d, date), rows: []}, role = o.role;
+  if (role.off) return `<p class="hint" style="margin:0">${esc(s.name)} ne travaille pas ce jour-là.</p>`;
+  const rows = []; const nowH = isoOf(new Date()) === date ? new Date().getHours() : isoOf(new Date()) === addDaysIso(date, 1) ? new Date().getHours() + 24 : -1;
+  const coachList = o.rows.slice().sort((a, b) => (a.type === 'weak' ? 0 : 1) - (b.type === 'weak' ? 0 : 1));
+  for (let h = Math.floor(role.sh.start); h < Math.ceil(role.sh.end); h++) {
+    const sv = role.surv.find(x => h >= x.from && h < x.to), b = role.block, inB = b && h >= b.from && h < b.to, hh = ((h % 24) + 24) % 24;
+    let what, cls;
+    if (sv) { what = `<b>Surveillance ${sv.pf === 'OF' ? 'OnlyFans' : 'MYM'}</b><div class="sub">Unread, coupures, absences, questions Discord (customs, cams), remplacements.</div>`; cls = 'cp-sv'; }
+    else if (inB) { const i = h - b.from, r = i < 3 ? coachList[i] : o.fourth; what = `<b>Coaching${i === 3 ? ' · 4e heure' : ''}</b><div>${i < 3 ? cpChatHTML(r, wk) : r ? cpChatHTML(r, wk) : '<span class="muted">Libre : aucun nouveau ni maillon faible ce jour-là</span>'}</div>`; cls = 'cp-co'; }
+    else if (CP_DISPATCH.includes(hh)) { const prep = [3, 9, 15, 21].includes(hh); what = prep ? '<b>Préparation du dispatch</b><div class="sub">Avec le responsable du dispatch.</div>' : '<b>Mise en place</b><div class="sub"><strong>Passer dans chaque canal et motiver à voix haute.</strong> Retards, pénalités, absents.</div>'; cls = prep ? 'cp-dp' : 'cp-mp'; }
+    else { what = '<b>Suivi des chatteurs</b><div class="sub">Retards, pénalités, feedbacks, remplacements.</div>'; cls = 'cp-su'; }
+    rows.push(`<tr class="${cls} ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td><td>${what}</td></tr>`);
+  }
+  return `<div class="tbl-wrap" style="max-height:none"><table class="cp-tbl"><tbody>${rows.join('')}</tbody></table></div>`;
+}
+// Fin de semaine : décision par chatteur
+function cpDecHTML(wk, s) {
+  const W = cpWeek(wk), S = W && W.sups && W.sups[s.id]; if (!S || !(S.items || []).length) return '';
+  const can = !coachAs() || false;
+  return `<section class="panel"><h2>Ses chatteurs de la semaine · décision de fin de semaine</h2><p class="hint">Cliquez sur un prénom pour sa fiche et ses notes. En fin de semaine, choisissez la décision et écrivez pourquoi.</p>
+    ${(S.items || []).map(it => { const dc = (W.dec || {})[it.k] || {}; return `<div class="cp-dec"><div>${cpChatHTML({...it, perf: cpPerf(it.k)}, wk)}${it.to ? `<div class="sub">arrêté le ${esc(fmtDayFr(it.to))}</div>` : it.from ? `<div class="sub">depuis le ${esc(fmtDayFr(it.from))}</div>` : ''}</div>
+      <div class="cp-decf">${Object.entries(CP_DEC).map(([v, x]) => `<label class="check" title="${esc(x.d)}"><input type="radio" name="cpd-${esc(it.k)}" value="${v}" ${dc.v === v ? 'checked' : ''} ${can ? '' : 'disabled'}> ${esc(x.l)}</label>`).join('')}
+        <textarea rows="2" data-cpdt="${esc(it.k)}" placeholder="Pourquoi ? (obligatoire)" ${can ? '' : 'disabled'}>${esc(dc.txt || '')}</textarea>
+        ${can ? `<button class="btn small-btn" type="button" data-cpds="${esc(it.k)}">Enregistrer la décision</button>` : ''}${dc.by ? `<span class="sub">par ${esc(dc.by)} · ${esc(fmtDayFr(String(dc.at || '').slice(0, 10)))}</span>` : ''}</div></div>`; }).join('')}
+    <p class="hint" style="margin:10px 0 0">${Object.entries(CP_DEC).map(([, x]) => `<strong>${esc(x.l)}</strong> : ${esc(x.d)}`).join('<br>')}</p></section>`;
+}
+// Fiche du chatteur (notes gardées d'une semaine à l'autre, visibles par toute l'équipe)
+function cpFicheHTML() {
+  const k = coachUI.cpk; if (!k) return '';
+  coachUI.fsel = k; coachLoadNotes();
+  let html = ''; try { html = fxCardHTML(fxData(k, coachUI.cpn || k), true); } catch (e) { console.error('[Planning sups] fiche', e); html = '<p class="hint">Fiche indisponible pour l’instant.</p>'; }
+  return `<section class="panel fx-main" id="cp-fiche"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Fiche de ${esc(coachUI.cpn || '')}</h2><button class="btn ghost small-btn" type="button" data-cpclose>Fermer la fiche</button></div>${html}</section>`;
+}
+// Répartition (Direction) : brouillon modifiable puis validation
+function cpRepartHTML(wk) {
+  const W = cpWeek(wk), dir = coachDir();
+  if (!dir) return '';
+  if (!W) return `<section class="panel"><h2>Répartition de la ${esc(planWeekLabel(wk))}</h2><p class="hint">Le site propose 3 chatteurs par coach (2 hauts de tableau + 1 maillon faible), sur sa plateforme et en shift pendant ses heures de coaching. Priorité à ceux qui n’ont jamais été coachés, puis à ceux qui attendent depuis le plus longtemps. Vous pourrez tout changer avant de valider.</p><button class="btn primary" type="button" id="cp-build">Faire la répartition</button></section>`;
+  const {pool} = cpPool(wk), coaches = cpCoaches(wk), assigned = new Map();
+  for (const [sid, S] of Object.entries(W.sups || {})) for (const it of cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date()))) assigned.set(it.k, sid);
+  const sel = (c, i, it, type) => { const opts = [...pool.values()].filter(p => p.type === type && p.shift === c.shift && (!c.pf || p.pf.has(c.pf) || (c.also && p.pf.has(c.also))) && (!assigned.has(p.k) || (it && p.k === it.k)))
+      .sort((a, b) => !!a.block - !!b.block || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
+    return `<select data-cps="${esc(c.s.id)}" data-cpi="${i}" data-cpt="${type}"><option value="">— aucun —</option>${opts.map(p => `<option value="${esc(p.k)}" ${it && it.k === p.k ? 'selected' : ''}>${esc(p.name)} · ${p.perf.grade} · ${p.wait >= 99 ? 'jamais coaché' : `${p.wait} sem.`}${p.block ? ` (${p.block})` : ''}</option>`).join('')}</select>`; };
+  const shTxt = c => `${PLAN_SHIFTS[c.shift].replace(/ /g, '')}${c.dd ? ' (lendemain)' : ''}`;
+  return `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Répartition de la ${esc(planWeekLabel(wk))}</h2>
+      <span class="pill ${W.status === 'validated' ? 'Strong' : 'Warning'}">${W.status === 'validated' ? `Validée${W.by ? ` par ${esc(W.by)}` : ''} · visible par les sups` : 'Brouillon · pas encore visible par les sups'}</span>
+      <div style="margin-left:auto;display:flex;gap:8px">${W.status !== 'validated' ? '<button class="btn ghost" type="button" id="cp-rebuild">Refaire la proposition</button><button class="btn primary" type="button" id="cp-valid">Valider la répartition</button>' : '<button class="btn ghost" type="button" id="cp-unvalid">Repasser en brouillon</button>'}</div></div>
+    <p class="hint">Ordre de chaque liste : jamais coaché d’abord, puis ceux qui attendent depuis le plus longtemps. Un chatteur déjà pris par un autre coach n’apparaît pas. Les changements sont enregistrés tout de suite.</p>
+    <div class="tbl-wrap" style="max-height:none"><table class="cp-rep"><thead><tr><th>Coach</th><th>Chatteurs en shift</th><th>Maillon faible</th><th>Haut de tableau</th><th>Haut de tableau</th></tr></thead><tbody>
+    ${coaches.map(c => { const S = (W.sups || {})[c.s.id] || {items: []}, act = cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date())), weak = act.filter(x => x.type === 'weak'), top = act.filter(x => x.type === 'top');
+      const cell = (it, i, type) => `<td>${sel(c, i, it, type)}${it ? `<div class="sub">${esc(it.why || '')}</div>${cpStatsHTML(cpPerf(it.k))}${dir ? ` <button type="button" class="linkbtn" data-cpstop="${esc(c.s.id)}|${esc(it.k)}" title="Arrêter ce chatteur à partir d’aujourd’hui et le remplacer">Stopper et remplacer</button>` : ''}` : ''}</td>`;
+      return `<tr><td><span class="g-dot" style="background:${c.s.color}"></span><strong>${esc(c.s.name)}</strong><div class="sub">${c.pf ? (c.pf === 'of' ? 'OnlyFans' : 'MYM') : 'toutes plateformes'} · chatteurs ${shTxt(c)} · ${plural(c.days, 'jour', 'jours')} de coaching</div></td><td class="num">${[...pool.values()].filter(p => p.shift === c.shift && (!c.pf || p.pf.has(c.pf))).length}</td>${cell(weak[0], 0, 'weak')}${cell(top[0], 1, 'top')}${cell(top[1], 2, 'top')}</tr>`; }).join('')}
+    </tbody></table></div>
+    <p class="hint" style="margin:8px 0 0">Surveillants (aucun chatteur à coacher) : ${esc([...new Set(Object.values(CP_SURV).flatMap(x => [0, 1, 2, 3, 4, 5, 6].flatMap(d => [x.MYM(d), x.OF(d)]))) ].filter(n => !coaches.some(c => cpSameName(c.s.name, n))).join(', '))}${CP_NIGHT_M.some(n => !supList().some(s => cpSameName(s.name, n))) ? ' · <span class="sc-mid">Antonio n’est pas encore dans la liste des superviseurs : la surveillance MYM de nuit n’est pas affectée.</span>' : ''}</p></section>`;
+}
+function cpPageHTML(wk) {
+  const me = mySup(), dir = coachDir(), W = cpWeek(wk);
+  const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
+  const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
+  const curWk = mondayOf(isoOf(new Date())), d = coachUI.cpDay ?? (wk === curWk ? (new Date().getDay() + 6) % 7 : 0);
+  const visible = W && (W.status === 'validated' || dir);
+  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
+  const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
+  let body;
+  try {
+    body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
+      : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
+        <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
+  } catch (e) { console.error('[Planning sups]', e); body = `<div class="alert warn">Le planning de ${esc(s ? s.name : '')} n’a pas pu s’afficher (${esc(e.message || e)}). Le reste de la page fonctionne.</div>`; }
+  let rep = ''; try { rep = cpRepartHTML(wk); } catch (e) { console.error('[Planning sups] répartition', e); rep = `<div class="alert warn">La répartition n’a pas pu s’afficher (${esc(e.message || e)}).</div>`; }
+  return `<div class="stack">${me || !dir ? '' : ''}${body}${rep}</div>`;
+}
+function bindCp(main, wk) {
+  const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  main.querySelector('#cp-sup')?.addEventListener('change', e => { coachUI.cpSup = e.target.value; coachUI.cpk = null; rr(); });
+  main.querySelectorAll('[data-cpday]').forEach(b => b.addEventListener('click', () => { coachUI.cpDay = +b.dataset.cpday; rr(); }));
+  main.querySelectorAll('[data-cpk]').forEach(b => b.addEventListener('click', () => { coachUI.cpk = b.dataset.cpk; coachUI.cpn = b.dataset.cpn; fxUI.filter = 'all'; render(); document.getElementById('cp-fiche')?.scrollIntoView({block: 'start'}); }));
+  main.querySelector('[data-cpclose]')?.addEventListener('click', () => { coachUI.cpk = null; rr(); });
+  if (coachUI.cpk) { try { bindFx(main); } catch (e) { console.error(e); } }
+  main.querySelectorAll('[data-cpds]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.cpds, v = (main.querySelector(`input[name="cpd-${CSS.escape(k)}"]:checked`) || {}).value, txt = (main.querySelector(`[data-cpdt="${CSS.escape(k)}"]`) || {}).value?.trim() || '';
+    if (!v) return toast('Choisissez une décision.', true); if (!txt) return toast('Écrivez pourquoi : c’est obligatoire.', true);
+    const W = cpWeek(wk); if (!W) return; (W.dec ||= {})[k] = {v, txt, by: (mySup() || {}).name || who(Sync.email()) || 'local', at: new Date().toISOString()}; saveCoach(); toast('Décision enregistrée.'); rr();
+  }));
+  const build = () => { cpState().weeks[wk] = {status: 'draft', sups: cpBuild(wk), builtAt: Date.now(), dec: (cpWeek(wk) || {}).dec || {}}; saveCoach(); rr(); };
+  main.querySelector('#cp-build')?.addEventListener('click', build);
+  main.querySelector('#cp-rebuild')?.addEventListener('click', async () => { if (await modal('Refaire la proposition', '<p>La répartition actuelle (avec vos changements) sera remplacée par une nouvelle proposition.</p>', 'Refaire')) build(); });
+  main.querySelector('#cp-valid')?.addEventListener('click', () => { const W = cpWeek(wk); W.status = 'validated'; W.by = (mySup() || {}).name || who(Sync.email()) || ''; W.at = Date.now(); saveCoach(); toast('Répartition validée : les sups voient leur planning.'); rr(); });
+  main.querySelector('#cp-unvalid')?.addEventListener('click', () => { const W = cpWeek(wk); W.status = 'draft'; saveCoach(); rr(); });
+  main.querySelectorAll('[data-cps]').forEach(sl => sl.addEventListener('change', () => {
+    const W = cpWeek(wk), sid = sl.dataset.cps, type = sl.dataset.cpt, i = +sl.dataset.cpi, today = isoOf(new Date()) < wk ? wk : isoOf(new Date());
+    const c = cpCoaches(wk).find(x => x.s.id === sid); const S = (W.sups ||= {})[sid] ||= {shift: c ? c.shift : 1, dd: c ? c.dd : 0, pf: c ? c.pf : '', items: []};
+    const act = cpItemsOn(S, today).filter(x => x.type === type), old = type === 'weak' ? act[0] : act[i - 1];
+    const started = today > wk;
+    if (old) { if (started) old.to = today; else S.items = S.items.filter(x => x !== old); }
+    const k = sl.value; if (k) { const p = cpPool(wk).pool.get(k); const H = cpHistory(wk); S.items.push({k, name: p ? p.name : k, type, pid: p ? (p.pf.has(S.pf) ? S.pf : [...p.pf][0]) : S.pf, why: `choisi à la main · ${cpWhy(H, k, wk)}`, ...(started ? {from: today} : {})}); }
+    saveCoach(); rr();
+  }));
+  main.querySelectorAll('[data-cpstop]').forEach(b => b.addEventListener('click', async () => {
+    const [sid, k] = b.dataset.cpstop.split('|'), W = cpWeek(wk), S = W.sups[sid], today = isoOf(new Date()) < wk ? wk : isoOf(new Date());
+    const it = cpItemsOn(S, today).find(x => x.k === k); if (!it) return;
+    if (!(await modal('Stopper et remplacer', `<p>Arrêter le coaching de <strong>${esc(it.name)}</strong> à partir d’aujourd’hui ? Il est remplacé par le meilleur candidat libre du même type (${it.type === 'weak' ? 'maillon faible' : 'haut de tableau'}).</p>`, 'Stopper et remplacer'))) return;
+    it.to = today;
+    const {pool, H} = cpPool(wk), c = cpCoaches(wk).find(x => x.s.id === sid), used = new Set(Object.values(W.sups).flatMap(x => cpItemsOn(x, today).map(y => y.k)));
+    const p = [...pool.values()].filter(x => !used.has(x.k) && !x.block && x.type === it.type && c && x.shift === c.shift && (!c.pf || x.pf.has(c.pf) || (c.also && x.pf.has(c.also))))
+      .sort((a, b) => b.prio - a.prio || (it.type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note))[0];
+    if (p) S.items.push({k: p.k, name: p.name, type: it.type, pid: p.pf.has(S.pf) ? S.pf : [...p.pf][0], why: `remplace ${it.name} · ${cpWhy(H, p.k, wk)}`, from: today});
+    saveCoach(); toast(p ? `${it.name} arrêté · ${p.name} le remplace.` : `${it.name} arrêté · aucun remplaçant libre sur ce créneau.`, !p); rr();
+  }));
+}
+
 /* ---------- Page ---------- */
 // Bandeau « Voir comme un superviseur » (Direction seulement)
 function coachAsHTML() {
@@ -8439,9 +8737,11 @@ function coachAsHTML() {
 }
 // Deux grands boutons : Suivi global (tous les chatters) / Maillons faibles (rouge-orange)
 function coachModeHTML(wk) {
-  const m = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'global'), nWeak = Object.keys(glWeak(wk)).length, me = mySup();
+  const m = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan'), nWeak = Object.keys(glWeak(wk)).length, me = mySup();
   const mineWeak = me ? Object.values(glWeak(wk)).filter(it => it.sup === me.id).length : 0;
+  const pW = cpWeek(wk), mineN = me && pW && pW.sups && pW.sups[me.id] ? (pW.sups[me.id].items || []).length : 0;
   return `<nav class="pswitch kmode" aria-label="Partie du suivi">
+    <button type="button" class="psw gl ${m === 'plan' ? 'on' : ''}" data-kmode="plan"><span class="psw-b">⏱</span><span class="psw-t">${me ? `Planning ${esc(me.name)}` : 'Planning des sups'}<small>${pW ? (pW.status === 'validated' ? (me ? plural(mineN, 'chatteur', 'chatteurs') + ' cette semaine' : 'répartition validée') : 'répartition en brouillon') : 'répartition pas encore faite'}</small></span></button>
     <button type="button" class="psw gl ${m === 'global' ? 'on' : ''}" data-kmode="global"><span class="psw-b">★</span><span class="psw-t">Suivi global<small>${Object.keys(coachState.global || {}).length} chatters</small></span></button>
     <button type="button" class="psw fr ${m === 'fr' ? 'on' : ''}" data-kmode="fr"><span class="psw-b">FR</span><span class="psw-t">Suivi français<small>${Object.keys(frActive(wk)).length} chatters</small></span></button>
     <button type="button" class="psw weak ${m === 'weak' ? 'on' : ''}" data-kmode="weak"><span class="psw-b">!</span><span class="psw-t">Maillons faibles<small>${nWeak ? `${nWeak} cette semaine${mineWeak ? ` · ${mineWeak} pour vous` : ''}` : 'liste pas encore validée'}</small></span></button></nav>`;
@@ -8461,7 +8761,8 @@ function renderCoaching(main) {
       <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), mondayOf(isoOf(new Date())), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="kw-next" type="button" aria-label="Semaine suivante">›</button></div></div>`
     + coachAsHTML() + coachModeHTML(wk);
-  const mode = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'global');
+  const mode = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan');
+  if (mode === 'plan') { main.innerHTML = head + cpPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return; }
   if (mode === 'fr') { main.innerHTML = head + frPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindFr(main, wk); bindWeekSteps(main); return; }
   if (mode === 'global') { renderGlobal(main, wk, head); bindCoachMode(main); return; }
   setTimeout(() => bindCoachMode(main));
@@ -8859,7 +9160,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202611301;
+  const APP_BUILD = 202611302;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
