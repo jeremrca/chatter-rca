@@ -2631,7 +2631,7 @@ function renderDashboard(main, P) {
     </section>
     <section class="stats">
       <div class="stat"><div class="k">Chatters</div><div class="v">${st.count}</div><div class="d">${isGeneral(P) ? (() => { const c = {of: 0, mym: 0}; res.results.forEach(r => { const pl = chatPlat(r); if (pl === 'of' || pl === 'both') c.of++; if (pl === 'mym' || pl === 'both') c.mym++; }); return `${c.of} OF · ${c.mym} MYM · ${st.grades.N} nouveau${st.grades.N > 1 ? 'x' : ''}`; })() : `${st.grades.N} nouveau${st.grades.N > 1 ? 'x' : ''}`}</div></div>
-      <div class="stat"><div class="k">Urgents (E)</div><div class="v" style="color:${st.grades.E ? 'var(--red)' : 'inherit'}">${st.grades.E}</div><div class="d">${st.grades.S + st.grades.A} au palier 2 ou plus</div></div>
+      <div class="stat"><div class="k">Urgents (E)</div><div class="v" style="color:${st.grades.E ? 'var(--red)' : 'inherit'}">${st.grades.E}</div><div class="d">${st.grades.S + st.grades.A} en A ou S</div></div>
       ${P.dashStats.map(statCell).join('')}
     </section>
     <section class="panel"><h2>${isGeneral(P) ? 'Classement général de l’agence' : 'Classement de l’équipe'}</h2><p class="hint">Les ${st.count} chatters${isGeneral(P) ? ' OF et MYM, avec leur pastille (filtre « OF + MYM » pour n’afficher qu’une plateforme)' : ''}, classés par lettre, puis par note (unlock, golden et CA). Cliquez sur une ligne pour voir sa fiche : chiffres, palier suivant et consignes.</p>${rankingHTML(P, 'dash')}</section>
