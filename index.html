@@ -1628,7 +1628,7 @@ const RCA = (() => {
       if (/acc[eè]s\s+r[eé]voqu[eé]/i.test(name)) issues.push({sev:'warn', msg:'Accès révoqué : exclu par défaut'});
       else if (/@/.test(name)) issues.push({sev:'warn', msg:'Adresse e-mail, pas un chatter : exclue par défaut'});
       else if (/superviseu?r|\bsup\b/i.test(name)) issues.push({sev:'warn', msg:'Superviseur : exclu par défaut'});
-      else if (/\bmanager\b/i.test(name)) issues.push({sev:'warn', msg:'Manager : exclu par défaut'});
+      else if (/\bmanag(?:er|eur)\b/i.test(name)) issues.push({sev:'warn', msg:'Manager : exclu par défaut'});
       // Devise des montants de la ligne (MyPulse « Résumé chatter ») : USD / $ = OnlyFans, EUR / € = MYM
       const txt = cells.map(cellText).join(' '), hasU = /\bUSD\b|\$/.test(txt), hasE = /\bEUR\b|€/.test(txt), cur = hasU && hasE ? 'BOTH' : hasU ? 'USD' : hasE ? 'EUR' : null;
       out.push({line: r + 1, name, values, derived, issues, notes, include: false, cur});
