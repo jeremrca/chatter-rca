@@ -764,6 +764,19 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .sup-cell.off{background:transparent;color:var(--faint);border:1px dashed var(--line)}
 .sup-cell.empty{background:transparent;color:var(--faint);border:1px dashed var(--line-soft)}
 .sup-cell.bad{outline:2px solid #ef4444}
+.scal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.scal-wk{margin:14px 0 4px;font-weight:700;color:var(--muted);font-size:13px}
+.scal td,.scal th{padding:4px 5px;text-align:center}
+.scal th.nm,.scal td.nm{text-align:left;white-space:nowrap;position:sticky;left:0;background:var(--panel);z-index:1}
+.scal th.today{color:var(--orange)}
+.scal th.out,.scal td.out{opacity:.35}
+.scal .sup-cell{min-width:72px;width:100%;padding:5px 6px;font-size:12px;line-height:1.2}
+.scal .sup-cell.ro{cursor:default}
+.scal .sup-cell.ex{outline:2px dashed var(--orange);outline-offset:-2px}
+.scal .sup-cell.leave{background:rgba(69,208,143,.16);color:var(--green);border:1px solid rgba(69,208,143,.4)}
+.scal .sup-cell small{display:block;font-size:10px;font-weight:600;opacity:.85}
+.scal td.holes{font-size:11px;line-height:1.3;color:var(--muted);vertical-align:top}
+.scal td.holes b{color:var(--red);font-weight:700}
 .sup-pal{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 .g-sec{display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--pc);background:linear-gradient(90deg,color-mix(in srgb,var(--pc) 18%,transparent),transparent 70%);border-left:3px solid var(--pc)}
 .g-sec small{font-size:11px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--pc) 25%,transparent);color:var(--text)}
@@ -4842,8 +4855,8 @@ function renderPlanning(main) {
     bindPlanTabs(main); bindConges(main); return;
   }
   if (planUI.tab === 'sups') {
-    main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning des superviseurs</span></h1></div>` + tabs + `<div class="stack" style="margin-bottom:16px">${congesHTML('sup')}</div>` + supPlanHTML() + supAssignHTML();
-    bindPlanTabs(main); bindConges(main); bindSupPlan(main); bindFrSup(main); bindSupAssign(main); return;
+    main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning des superviseurs</span></h1></div>` + tabs + `<div class="stack" style="margin-bottom:16px">${congesHTML('sup')}${supCalHTML()}</div>` + supPlanHTML() + supAssignHTML();
+    bindPlanTabs(main); bindConges(main); bindSupCal(main); bindSupPlan(main); bindFrSup(main); bindSupAssign(main); return;
   }
   if (planUI.tab === 'bilan') {
     main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning</span></h1>
@@ -5244,10 +5257,13 @@ const fmtH = h => { const x = ((h % 24) + 24) % 24; const hh = Math.floor(x), mm
 const SUP_PF = {MYM: {label: 'MYM', color: '#f472b6'}, OF: {label: 'OnlyFans', color: '#38bdf8'}, REVEAL: {label: 'Reveal', color: '#a855f7'}, '': {label: 'Sans focus', color: '#94a3b8'}};
 const focusKey = f => /mym/i.test(f || '') ? 'MYM' : /only|^\s*of\s*$/i.test(f || '') ? 'OF' : /reveal/i.test(f || '') ? 'REVEAL' : '';
 const supDayFocus = (s, d) => focusKey((s.focusDays && s.focusDays[d]) || s.focus);
-function supBlocks(s, d, date) {   // date (facultative) : jour précis, pour tenir compte des congés validés
-  const out = [];
-  const own = parseShift(s.days[d]); if (own && !supOnLeave(s, date)) out.push({start: own.start, end: Math.min(24, own.end), label: s.days[d], pf: supDayFocus(s, d)});
-  const pd = (d + 6) % 7, prev = parseShift(s.days[pd]); if (prev && prev.end > 24 && !supOnLeave(s, date && addDaysIso(date, -1))) out.push({start: 0, end: prev.end - 24, label: `${s.days[pd]} (depuis la veille)`, carry: true, pf: supDayFocus(s, pd)});
+// Horaire exceptionnel d'un sup un jour précis (Direction) : planState.supEx[date][supId] = '10h-20h' ou 'OFF' ; sinon son planning fixe
+const supExOf = (s, date) => { const x = date && planState.supEx && planState.supEx[date]; return x && s && x[s.id] != null ? x[s.id] : null; };
+const supShiftOn = (s, d, date) => supExOf(s, date) ?? (s.days && s.days[d]);
+function supBlocks(s, d, date) {   // date (facultative) : jour précis, pour tenir compte des congés validés et des horaires exceptionnels
+  const out = [], t = supShiftOn(s, d, date), pd = (d + 6) % 7, pdate = date && addDaysIso(date, -1), pt = supShiftOn(s, pd, pdate);
+  const own = parseShift(t); if (own && !supOnLeave(s, date)) out.push({start: own.start, end: Math.min(24, own.end), label: t, pf: supDayFocus(s, d)});
+  const prev = parseShift(pt); if (prev && prev.end > 24 && !supOnLeave(s, pdate)) out.push({start: 0, end: prev.end - 24, label: `${pt} (depuis la veille)`, shift: pt, carry: true, pf: supDayFocus(s, pd)});
   return out;
 }
 // pf : '' = tous les superviseurs, 'MYM' ou 'OF' = seulement ceux qui sont sur cette plateforme à cette heure-là
@@ -5271,14 +5287,15 @@ function dspWho(pf, sl, date) {
   const id = ex || al || rf; return {id, sup: id ? dspSup(id) : null, ref: rf ? dspSup(rf) : null, kind: ex ? 'date' : al ? 'alt' : rf ? 'ref' : ''};
 }
 // Présent à une heure donnée ce jour-là (y compris la fin de sa nuit de la veille)
-const supAt = (s, d, h) => supBlocks(s, d).some(b => h + 0.01 >= b.start && h + 0.01 < b.end);
+const supAt = (s, d, h, date) => supBlocks(s, d, date).some(b => h + 0.01 >= b.start && h + 0.01 < b.end);
 // Problèmes : OFF, absent pour la réunion (1 h avant) ou pas d'accès à la plateforme
-function dspIssue(s, pf, sl, d) {
+function dspIssue(s, pf, sl, d, date) {   // date (facultative) : tient compte des congés et des horaires exceptionnels
   if (!s) return 'Personne de désigné';
-  const h = dspHour(sl), hm = (h + 23) % 24, dm = h === 0 ? (d + 6) % 7 : d;
+  const h = dspHour(sl), hm = (h + 23) % 24, dm = h === 0 ? (d + 6) % 7 : d, dmDate = date && h === 0 ? addDaysIso(date, -1) : date;
   if (!glFits(s, pf)) return `${s.name} n’a pas accès à ${pf === 'of' ? 'OnlyFans' : 'MYM'}`;
-  if (!supAt(s, dm, hm) && !supAt(s, d, h)) return `${s.name} ne travaille pas à ${h}h ce jour-là`;
-  if (!supAt(s, dm, hm)) return `${s.name} n’est pas là à ${hm}h pour la réunion`;
+  if (date && supOnLeave(s, date)) return `${s.name} est en congé ce jour-là`;
+  if (!supAt(s, dm, hm, dmDate) && !supAt(s, d, h, date)) return `${s.name} ne travaille pas à ${h}h ce jour-là`;
+  if (!supAt(s, dm, hm, dmDate)) return `${s.name} n’est pas là à ${hm}h pour la réunion`;
   return '';
 }
 // Remplaçant conseillé : d'abord un sub déjà référent d'un autre dispatch de la même plateforme (il connaît les chatters),
@@ -5307,7 +5324,7 @@ function dispatchHTML() {
   const D = dspState(); let bad = 0;
   const rows = DSP_PF.flatMap(([pf, pl]) => [0, 1, 2, 3].map(sl => {
     const R = dspSup(D.ref[`${pf}|${sl}`]);
-    const cells = PLAN_DAYS.map((_, d) => { const date = addDaysIso(wk, d), w = dspWho(pf, sl, date), iss = dspIssue(w.sup, pf, sl, d); if (iss) bad++;
+    const cells = PLAN_DAYS.map((_, d) => { const date = addDaysIso(wk, d), w = dspWho(pf, sl, date), iss = dspIssue(w.sup, pf, sl, d, date); if (iss) bad++;
       return `<td class="dsp-c${iss ? ' bad' : ''}${w.kind !== 'ref' && w.sup ? ' alt' : ''}${date === today ? ' now' : ''}" ${dir ? `data-dspc="${pf}|${sl}|${d}" tabindex="0" role="button"` : ''} title="${esc(iss || (w.kind === 'date' ? 'Exception pour ce jour' : w.kind === 'alt' ? `Remplaçant habituel le ${PLAN_DAYS_LONG[d].toLowerCase()}` : 'Référent'))}">
         ${w.sup ? `<span class="g-dot" style="background:${w.sup.color}"></span>${esc(w.sup.name)}` : '<span class="muted">—</span>'}${w.kind !== 'ref' && w.sup && w.ref ? `<small>remplace ${esc(w.ref.name)}</small>` : ''}${iss ? '<small class="sc-lo">⚠</small>' : ''}</td>`; }).join('');
     return `<tr><th class="dsp-h" style="--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}" ${dir ? `data-dspr="${pf}|${sl}" role="button" tabindex="0" title="Changer le référent"` : ''}><b>${pl} ${dspHour(sl)}h</b><span>${R ? esc(R.name) : 'à désigner'} · réunion ${(dspHour(sl) + 23) % 24}h</span></th>${cells}</tr>`; })).join('');
@@ -5371,6 +5388,96 @@ function dispatchMineHTML() {
   for (const date of [today, addDaysIso(today, 1)]) for (const [pf, pl] of DSP_PF) for (const sl of [0, 1, 2, 3]) { const w = dspWho(pf, sl, date); if (w.id === me.id) out.push(`<b>${pl} ${dspHour(sl)}h</b> ${date === today ? 'aujourd’hui' : 'demain'} (réunion à ${(dspHour(sl) + 23) % 24}h)${w.kind !== 'ref' && w.ref ? ` · vous remplacez ${esc(w.ref.name)}` : ''}`); }
   return out.length ? `<section class="panel dsp-mine">🎯 Vous êtes responsable du dispatch : ${out.join(' · ')}. Réunissez les autres subs 1 h avant et gardez chaque chatter sur ses modèles.</section>` : '';
 }
+/* ---------- Calendrier des superviseurs (semaine ou mois) ----------
+   Horaires du jour = planning fixe, sauf horaire exceptionnel (planState.supEx[date][supId], saisi par la Direction) ;
+   congés validés en vert. Sous chaque jour : les heures sans superviseur MYM ou OnlyFans. */
+function supHolesOn(date) {
+  const d = (parseDate(date).getDay() + 6) % 7, out = [];
+  for (const pf of ['MYM', 'OF']) {
+    const n = Array(24).fill(0);
+    for (const s of supList()) for (const b of supBlocks(s, d, date)) if (b.pf === pf) for (let h = 0; h < 24; h++) if (h + 0.5 > b.start && h + 0.5 < b.end) n[h]++;
+    let h = 0; while (h < 24) { if (!n[h]) { const a = h; while (h < 24 && !n[h]) h++; out.push(`${pf === 'OF' ? 'OF' : 'MYM'} ${a}h-${h}h`); } else h++; }
+  }
+  return out;
+}
+function supCalHTML() {
+  const dir = Sync.canDirect(), view = planUI.scView || 'week', today = isoOf(new Date()), list = supList();
+  let weeks, label, month = null;
+  if (view === 'month') {
+    month = planUI.scMonth || today.slice(0, 7);
+    const first = month + '-01', last = addDaysIso(isoOf(new Date(+month.slice(0, 4), +month.slice(5, 7), 1)), -1);
+    weeks = []; for (let w = mondayOf(first); w <= last; w = addDaysIso(w, 7)) weeks.push(w);
+    label = parseDate(first).toLocaleDateString('fr-FR', {month: 'long', year: 'numeric'}).replace(/^./, c => c.toUpperCase());
+  } else { const w = planUI.scWk || thisMonday(); weeks = [w]; label = planWeekLabel(w); }
+  const cell = (s, date, d, out) => {
+    const leave = supOnLeave(s, date), ex = supExOf(s, date), t = supShiftOn(s, d, date), off = !t || isOff(t) || !parseShift(t);
+    const cls = leave ? 'leave' : off ? 'off' : '', tip = `${s.name} · ${fmtDayFr(date)} : ${leave ? 'congé validé' : off ? 'repos' : t}${ex != null ? ` (exceptionnel, habituel : ${s.days[d] || '—'})` : ''}`;
+    return `<td class="${out ? 'out' : ''}"><button type="button" class="sup-cell ${cls} ${ex != null ? 'ex' : ''} ${dir ? '' : 'ro'}" ${dir ? `data-scx="${s.id}|${date}"` : 'tabindex="-1"'} title="${esc(tip)}">${leave ? 'Congé' : off ? 'OFF' : esc(t)}${ex != null && !leave ? '<small>exceptionnel</small>' : ''}</button></td>`;
+  };
+  const table = wk => {
+    const days = PLAN_DAYS.map((_, d) => addDaysIso(wk, d)), out = date => month && date.slice(0, 7) !== month;
+    return `${view === 'month' ? `<p class="scal-wk">${esc(planWeekLabel(wk))}</p>` : ''}<div class="tbl-wrap" style="max-height:none"><table class="scal"><thead><tr><th class="nm">Superviseur</th>${days.map((date, d) => `<th class="${date === today ? 'today' : ''} ${out(date) ? 'out' : ''}">${PLAN_DAYS[d]} ${parseDate(date).getDate()}</th>`).join('')}</tr></thead><tbody>
+      ${list.map(s => `<tr style="--sc:${s.color};--st:${textOn(s.color)}"><td class="nm"><span class="g-dot" style="background:${s.color};display:inline-block;margin-right:6px"></span>${esc(s.name)}</td>${days.map((date, d) => cell(s, date, d, out(date))).join('')}</tr>`).join('')}
+      <tr><td class="nm muted">Sans superviseur</td>${days.map(date => { const h = supHolesOn(date); return `<td class="holes ${out(date) ? 'out' : ''}">${h.length ? h.map(x => `<b>${esc(x)}</b>`).join('<br>') : '<span class="sc-hi">✓</span>'}</td>`; }).join('')}</tr>
+    </tbody></table></div>`;
+  };
+  return `<section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Calendrier des superviseurs · ${esc(label)}</h2>
+      <div class="scal-nav"><div class="ptopt" role="tablist" style="margin:0"><button type="button" class="${view === 'week' ? 'on' : ''}" data-scv="week">Semaine</button><button type="button" class="${view === 'month' ? 'on' : ''}" data-scv="month">Mois</button></div>
+        <button class="btn ghost small-btn" type="button" data-scnav="-1" aria-label="${view === 'month' ? 'Mois précédent' : 'Semaine précédente'}">‹</button><button class="btn ghost small-btn" type="button" data-scnav="0">${view === 'month' ? 'Ce mois-ci' : 'Cette semaine'}</button><button class="btn ghost small-btn" type="button" data-scnav="1" aria-label="${view === 'month' ? 'Mois suivant' : 'Semaine suivante'}">›</button></div></div>
+    <p class="hint" style="margin:8px 0 0">Horaires de chaque jour : le planning fixe, les congés validés (en vert) et les horaires exceptionnels (pointillés orange). La dernière ligne signale les heures sans superviseur MYM ou OnlyFans.${dir ? ' <strong>Cliquez sur une case pour changer l’horaire de ce jour-là seulement</strong> (ou de plusieurs jours de suite) ; le planning fixe ne change pas.' : ''}</p>
+    ${weeks.map(table).join('')}</section>`;
+}
+function supExEdit(sid, date) {
+  const s = supList().find(x => x.id === sid); if (!s) return;
+  const d = (parseDate(date).getDay() + 6) % 7, usual = s.days[d] || 'OFF', cur = supExOf(s, date), leave = supOnLeave(s, date);
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="max-width:460px"><h3>${esc(s.name)} · horaire exceptionnel</h3>
+    <p class="hint" style="margin:0 0 10px">${esc(fmtDayFr(date).replace(/^./, c => c.toUpperCase()))} · horaire habituel ce jour-là : <strong>${esc(usual)}</strong>.${leave ? ' <span class="sc-hi">Il est en congé validé ce jour-là : le congé reste prioritaire.</span>' : ''}</p>
+    <div class="qrow">${SUP_PRESETS.map(p => `<button type="button" class="qpt ${cur != null && normName(p) === normName(cur) ? 'on' : ''}" data-ps="${p}" style="--tc:${s.color}">${p === 'OFF' ? 'Repos (OFF)' : p}</button>`).join('')}</div>
+    <label class="sf" style="margin-top:12px"><span>Autre horaire (ex. 10h-20h, 23h30-7h)</span><input type="text" id="sx-free" value="${esc(cur != null && !isOff(cur) ? cur : '')}" placeholder="10h-20h"></label>
+    <label class="sf" style="margin-top:10px"><span>Jusqu’au (inclus), pour plusieurs jours de suite</span><input type="date" id="sx-to" value="${date}" min="${date}"></label>
+    <div id="sx-err" class="sc-lo" style="min-height:18px;font-size:13px;margin-top:6px"></div>
+    <div class="acts"><button class="btn ghost" data-a="reset" type="button" style="margin-right:auto">Revenir à l’habituel</button><button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn primary" data-a="1" type="button">Enregistrer</button></div></div>`;
+  let pick = cur;
+  const close = () => bg.remove(), err = bg.querySelector('#sx-err'), free = bg.querySelector('#sx-free'), toI = bg.querySelector('#sx-to');
+  const apply = v => {
+    const to = toI.value && toI.value >= date ? toI.value : date;
+    if (Math.round((parseDate(to) - parseDate(date)) / 864e5) > 62) { err.textContent = 'Deux mois au plus d’un coup.'; return; }
+    const X = planState.supEx ||= {}; let n = 0;
+    for (let x = date; x <= to; x = addDaysIso(x, 1)) {
+      const dd = (parseDate(x).getDay() + 6) % 7, base = s.days[dd] || 'OFF';
+      if (v == null || normName(v) === normName(base) || (isOff(v) && isOff(base))) { if (X[x]) { delete X[x][sid]; if (!Object.keys(X[x]).length) delete X[x]; } }
+      else (X[x] ||= {})[sid] = v;
+      n++;
+    }
+    const old = addDaysIso(isoOf(new Date()), -120); for (const k of Object.keys(X)) if (k < old) delete X[k];   // on ne garde pas les vieilles exceptions
+    savePlan(); close(); toast(v == null ? `Horaire habituel remis (${plural(n, 'jour', 'jours')}).` : `Horaire exceptionnel enregistré (${plural(n, 'jour', 'jours')}).`); const y = window.scrollY; render(); window.scrollTo(0, y);
+  };
+  bg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  bg.addEventListener('click', e => {
+    if (e.target === bg) return close();
+    const p = e.target.closest('[data-ps]'); if (p) { pick = p.dataset.ps; free.value = isOff(pick) ? '' : pick; bg.querySelectorAll('[data-ps]').forEach(b => b.classList.toggle('on', b === p)); return; }
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === '0') return close();
+    if (a.dataset.a === 'reset') return apply(null);
+    const v = free.value.trim() ? free.value.trim() : pick;
+    if (!v) { err.textContent = 'Choisissez un horaire ou « Repos (OFF) ».'; return; }
+    if (!isOff(v) && !parseShift(v)) { err.textContent = 'Horaire non reconnu : écrivez par exemple 10h-20h.'; return; }
+    apply(isOff(v) ? 'OFF' : v);
+  });
+  free.addEventListener('input', () => { if (free.value.trim()) { pick = null; bg.querySelectorAll('[data-ps]').forEach(b => b.classList.remove('on')); } });
+  document.body.appendChild(bg); free.focus();
+}
+function bindSupCal(main) {
+  main.querySelectorAll('[data-scv]').forEach(b => b.addEventListener('click', () => { planUI.scView = b.dataset.scv; const y = window.scrollY; render(); window.scrollTo(0, y); }));
+  main.querySelectorAll('[data-scnav]').forEach(b => b.addEventListener('click', () => {
+    const k = +b.dataset.scnav, today = isoOf(new Date());
+    if ((planUI.scView || 'week') === 'month') { if (!k) planUI.scMonth = null; else { const m = planUI.scMonth || today.slice(0, 7), dt = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + k, 1); planUI.scMonth = isoOf(dt).slice(0, 7); } }
+    else planUI.scWk = k ? addDaysIso(planUI.scWk || thisMonday(), 7 * k) : null;
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+  }));
+  if (Sync.canDirect()) main.querySelectorAll('[data-scx]').forEach(b => b.addEventListener('click', () => { const [sid, date] = b.dataset.scx.split('|'); supExEdit(sid, date); }));
+}
 function supPlanHTML() {
   const list = supList();
   const today = (new Date().getDay() + 6) % 7;
@@ -5384,7 +5491,7 @@ function supPlanHTML() {
   // Rangement du jour : chacun dans la plateforme de son shift du jour ; un superviseur OFF qui finit sa nuit de la veille suit le focus de la veille
   const dDate = addDaysIso(planUI.week || thisMonday(), d);
   const rowOf = s => { const blocks = supBlocks(s, d, dDate), own = blocks.find(b => !b.carry), carry = blocks.find(b => b.carry), leave = supOnLeave(s, dDate);
-    return {s, blocks, own, leave, off: isOff(s.days[d]) || leave, key: own ? own.pf : carry ? carry.pf : 'OFF'}; };
+    return {s, blocks, own, leave, off: isOff(supShiftOn(s, d, dDate)) || leave, key: own ? own.pf : carry ? carry.pf : 'OFF'}; };
   const rows = list.map(rowOf);
   const order = ['MYM', 'OF', 'REVEAL', '', 'OFF'];
   const groups = order.map(k => ({k, rows: rows.filter(r => r.key === k)})).filter(g => g.rows.length);
@@ -5393,16 +5500,16 @@ function supPlanHTML() {
   const ganttRow = r => { const {s, blocks, off} = r;
     return `<div class="g-row" style="--pc:${pfOf(r.key).color}"><div class="g-name"><span class="g-dot" style="background:${s.color}"></span>${esc(s.name)}${cpRoleTag(s, d, dDate)}${onbFollowFor(s.id, dDate).map(o => `<span class="onb-tag" title="Attention, nouveau chatter à suivre ce jour-là (${esc(ONB_PF[o.pf] || '')} · ${esc(onbShiftsTxt(o))})">Nouveau : ${esc(o.name)}</span>`).join('')}${r.own && s.focusDays && s.focusDays[d] ? ' <span class="sfx" title="Focus différent de son focus habituel ce jour-là">ce jour</span>' : ''}</div>
       <div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${dspActive() ? [4, 10, 16, 22].map(h => `<span class="g-dline" style="left:${h / 24 * 100}%"></span>`).join('') + DSP_PF.flatMap(([pf]) => [0, 1, 2, 3].filter(sl => dspWho(pf, sl, addDaysIso(planUI.week || thisMonday(), d)).id === s.id).map(sl => `<span class="g-dspb${dspHour(sl) >= 20 ? ' r' : ''}" style="left:${dspHour(sl) / 24 * 100}%;--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}" title="${esc(s.name)} est responsable du dispatch ${pf === 'of' ? 'OnlyFans' : 'MYM'} ${dspHour(sl)}h (réunion ${(dspHour(sl) + 23) % 24}h)">🎯 ${pf === 'of' ? 'OF' : 'MYM'} ${dspHour(sl)}h</span>`)).join('') : ''}
-        ${blocks.map(b => `<div class="g-bar ${b.carry ? 'carry' : ''}" style="left:${b.start / 24 * 100}%;width:${(b.end - b.start) / 24 * 100}%;background:${s.color};color:${textOn(s.color)};--bc:${SUP_PF[b.pf].color}" title="${esc(s.name)} · ${esc(b.label)} · ${SUP_PF[b.pf].label}">${b.end - b.start >= 2.5 ? esc(b.carry ? s.days[(d + 6) % 7] : s.days[d]) : ''}</div>`).join('')}
+        ${blocks.map(b => `<div class="g-bar ${b.carry ? 'carry' : ''}" style="left:${b.start / 24 * 100}%;width:${(b.end - b.start) / 24 * 100}%;background:${s.color};color:${textOn(s.color)};--bc:${SUP_PF[b.pf].color}" title="${esc(s.name)} · ${esc(b.label)} · ${SUP_PF[b.pf].label}">${b.end - b.start >= 2.5 ? esc(b.carry ? b.shift : b.label) : ''}</div>`).join('')}
         ${off && !blocks.length ? `<span class="g-off">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : off ? `<span class="g-off right">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : ''}
         ${d === today ? `<span class="g-now" style="left:${nowH / 24 * 100}%"></span>` : ''}</div></div>`; };
   const covRow = (label, arr, color, names) => `<div class="g-row"><div class="g-name" style="color:${color}">${label}</div><div class="g-track g-cov">${arr.map((n, h) => `<span class="g-cell c${Math.min(n, 4)}" style="left:${h / 24 * 100}%;width:${100 / 24}%" title="${h}h-${h + 1}h : ${n} ${label}${names ? ` · ${esc(names[h].join(', ') || 'personne')}` : ''}">${n}</span>`).join('')}</div></div>`;
   // Cartes « qui est sur quoi » du jour choisi (shifts qui commencent ce jour-là)
-  const card = k => { const l = rows.filter(r => r.own && r.own.pf === k).sort((a, b) => parseShift(a.s.days[d]).start - parseShift(b.s.days[d]).start);
+  const card = k => { const l = rows.filter(r => r.own && r.own.pf === k).sort((a, b) => a.own.start - b.own.start);
     const dpf = k === 'OF' ? 'of' : k === 'MYM' ? 'mym' : null, ddate = addDaysIso(planUI.week || thisMonday(), d);
     return `<div class="pfc" style="--pc:${SUP_PF[k].color}"><div class="pfc-h"><span class="pfc-t">${SUP_PF[k].label}</span><b>${l.length}</b><span class="muted">${l.length > 1 ? 'superviseurs' : 'superviseur'}</span></div>
       ${dpf && dspActive() ? `<div class="pfc-dsp">🎯 Dispatch ${[0, 1, 2, 3].map(sl => { const w = dspWho(dpf, sl, ddate); return `<span><b>${dspHour(sl)}h</b> ${w.sup ? esc(w.sup.name) : '—'}</span>`; }).join('')}</div>` : ''}
-      <div class="pfc-l">${l.length ? l.map(r => `<span class="pfc-p"><span class="g-dot" style="background:${r.s.color}"></span><strong>${esc(r.s.name)}</strong><span class="pfc-h2">${esc(r.s.days[d])}</span>${r.s.focusDays && r.s.focusDays[d] ? '<span class="sfx">ce jour</span>' : ''}</span>`).join('') : '<span class="muted">Personne</span>'}</div></div>`; };
+      <div class="pfc-l">${l.length ? l.map(r => `<span class="pfc-p"><span class="g-dot" style="background:${r.s.color}"></span><strong>${esc(r.s.name)}</strong><span class="pfc-h2">${esc(r.own.label)}</span>${supExOf(r.s, dDate) != null ? '<span class="sfx" title="Horaire exceptionnel ce jour-là">exceptionnel</span>' : ''}${r.s.focusDays && r.s.focusDays[d] ? '<span class="sfx">ce jour</span>' : ''}</span>`).join('') : '<span class="muted">Personne</span>'}</div></div>`; };
   const extra = ['REVEAL', ''].filter(k => rows.some(r => r.own && r.own.pf === k));
   return `<div class="stack">
     <section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0">Qui supervise, heure par heure</h2>
@@ -8489,10 +8596,10 @@ const cpEx = date => ((cpState().ex || {})[date]) || {};
 const cpOffOn = (s, date) => !!(date && cpEx(date).off && cpEx(date).off[s.id]);
 // Présence du sup à l'heure h (0-23) du jour date (son shift du jour ou la fin de sa nuit de la veille)
 const cpPresent = (s, date, h) => {
-  const d = (parseDate(date).getDay() + 6) % 7, a = parseShift(s.days && s.days[d]);
-  if (a && !isOff(s.days[d]) && !cpOffOn(s, date) && !supOnLeave(s, date) && h >= a.start && h < a.end) return true;
-  const pd = (d + 6) % 7, pdate = addDaysIso(date, -1), b = parseShift(s.days && s.days[pd]);
-  return !!(b && !isOff(s.days[pd]) && !cpOffOn(s, pdate) && !supOnLeave(s, pdate) && b.end > 24 && h + 24 >= b.start && h + 24 < b.end);
+  const d = (parseDate(date).getDay() + 6) % 7, a = parseShift(supShiftOn(s, d, date));
+  if (a && !cpOffOn(s, date) && !supOnLeave(s, date) && h >= a.start && h < a.end) return true;
+  const pd = (d + 6) % 7, pdate = addDaysIso(date, -1), b = parseShift(supShiftOn(s, pd, pdate));
+  return !!(b && !cpOffOn(s, pdate) && !supOnLeave(s, pdate) && b.end > 24 && h + 24 >= b.start && h + 24 < b.end);
 };
 // Nom (ou sup) prévu pour surveiller le bloc T commencé le jour date ; le bloc de 4h est la suite de la nuit de la veille
 function cpSurvSup(T, date, pf) {
@@ -8510,8 +8617,8 @@ function cpEffSurv(date, h, pf) {
 }
 // Rôle du sup un jour donné : shift, surveillance, bloc de coaching
 function cpRole(s, d, date) {
-  const sh = parseShift(s.days && s.days[d]);
-  if (!sh || isOff(s.days[d]) || supOnLeave(s, date) || cpOffOn(s, date)) return {off: true};
+  const sh = parseShift(supShiftOn(s, d, date));
+  if (!sh || supOnLeave(s, date) || cpOffOn(s, date)) return {off: true};
   const surv = [];
   for (let h = Math.floor(sh.start); h < Math.ceil(sh.end); h++) {
     const hh = h % 24, hdate = h >= 24 ? addDaysIso(date, 1) : date;
@@ -8813,16 +8920,16 @@ function cpGlobalHTML(wk, d) {
 // Exceptions du jour (Direction) : un surveillant remplacé, un sup absent
 function cpExHTML(wk, d) {
   const date = addDaysIso(wk, d), ex = cpEx(date), sups = supList(), dd = (parseDate(date).getDay() + 6) % 7;
-  const working = sups.filter(s => parseShift(s.days && s.days[dd]) && !isOff(s.days[dd]));
+  const working = sups.filter(s => parseShift(supShiftOn(s, dd, date)) && !supOnLeave(s, date));
   const blocks = [[10, 'Journée (à partir de 9h)'], [16, 'Après-midi (à partir de 15h)'], [22, 'Nuit (à partir de 21h)']];
   const sel = (T, pf) => { const base = CP_SURV[T][pf](dd), cur = (ex.s || {})[T + '|' + pf] || '';
-    return `<select data-cpex="${T}|${pf}"><option value="">Habituel : ${esc(base || '—')}</option>${working.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.days[dd])})</option>`).join('')}</select>`; };
+    return `<select data-cpex="${T}|${pf}"><option value="">Habituel : ${esc(base || '—')}</option>${working.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(supShiftOn(s, dd, date))})</option>`).join('')}</select>`; };
   const n = Object.keys(ex.s || {}).length + Object.keys(ex.off || {}).length;
   return `<details class="panel" ${n ? 'open' : ''} style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Exceptions du ${esc(fmtDayFr(date))}${n ? ` · ${n}` : ''} <span class="muted" style="font-weight:400">(un sup absent, un surveillant remplacé)</span></summary>
     <div class="tbl-wrap" style="max-height:none;margin-top:10px"><table class="cp-rep"><thead><tr><th>Surveillance</th><th>MYM</th><th>OnlyFans</th></tr></thead><tbody>
       ${blocks.map(([T, l]) => `<tr><td>${l}</td><td>${sel(T, 'MYM')}</td><td>${sel(T, 'OF')}</td></tr>`).join('')}</tbody></table></div>
     <div style="margin-top:10px"><strong>Absents ce jour-là</strong> <span class="hint">(leur shift qui commence ce jour-là ne compte pas ; leurs chatteurs ne sont pas coachés)</span>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${working.map(s => `<label class="check"><input type="checkbox" data-cpoff="${s.id}" ${ex.off && ex.off[s.id] ? 'checked' : ''}> ${esc(s.name)} <span class="muted">${esc(s.days[dd])}</span></label>`).join('')}</div></div></details>`;
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${working.map(s => `<label class="check"><input type="checkbox" data-cpoff="${s.id}" ${ex.off && ex.off[s.id] ? 'checked' : ''}> ${esc(s.name)} <span class="muted">${esc(supShiftOn(s, dd, date))}</span></label>`).join('')}</div></div></details>`;
 }
 // Planning de coaching d'un sub français pour un jour : une heure par chatteur, pendant le shift du chatteur (pas de dispatch ni de mise en place)
 const CP_FR_START = {2: 17, 3: 23};
@@ -9397,7 +9504,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202611302;
+  const APP_BUILD = 202612021;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
