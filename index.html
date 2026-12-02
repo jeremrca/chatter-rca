@@ -300,7 +300,7 @@ tr.issue-error .issues{color:var(--red)}
 .fx-card{position:relative;max-width:560px;border-radius:26px;padding:22px;background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--pc) 26%,transparent),transparent 60%),linear-gradient(180deg,#1b1424,#0f0d15);border:1.5px solid color-mix(in srgb,var(--pc) 55%,transparent);box-shadow:0 0 40px color-mix(in srgb,var(--pc) 18%,transparent);color:#fff}
 .fx-top{display:flex;align-items:center;gap:16px}
 .fx-ava{width:76px;height:76px;border-radius:22px;display:grid;place-items:center;font-size:26px;font-weight:900;flex:none;background:linear-gradient(135deg,var(--pc),#a855f7);box-shadow:0 0 24px color-mix(in srgb,var(--pc) 55%,transparent)}
-.fx-nm{font-size:25px;font-weight:900;line-height:1.1}.fx-sub{color:#a1a1aa;font-size:13px;margin-top:5px}.fx-start{color:#a1a1aa;font-size:12.5px;margin-top:4px}.fx-start strong{color:#e4e4e7}.fx-start span{color:#71717a}
+.fx-nm{font-size:25px;font-weight:900;line-height:1.1}.fx-sub{color:#a1a1aa;font-size:13px;margin-top:5px}.fx-start{color:#a1a1aa;font-size:12.5px;margin-top:4px}.cpfr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}.cpfr-card{text-align:left;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:12px;color:inherit;cursor:pointer;font:inherit}.cpfr-card.on{border-color:var(--fr,#60a5fa);background:rgba(96,165,250,.08)}.cpfr-card ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13.5px}.cpfr-h{display:flex;align-items:center;gap:8px}.cpfr-h .muted{margin-left:auto;font-size:12.5px}.fx-start strong{color:#e4e4e7}.fx-start span{color:#71717a}
 .fx-pill{display:inline-block;font-size:11px;font-weight:900;padding:1px 9px;border-radius:99px;background:var(--pc);color:#0b0b0f;margin-right:6px;letter-spacing:.04em}
 .fx-weak{display:inline-block;margin-top:6px;font-size:11px;font-weight:900;padding:2px 9px;border-radius:7px;background:linear-gradient(90deg,#ef4444,#f97316);text-transform:uppercase;letter-spacing:.04em}.fx-weak.new{background:#22c55e;color:#052e16}
 .fx-grade{margin-left:auto;text-align:center;flex:none}.fx-grade b{display:block;font-size:46px;font-weight:900;line-height:1;color:#facc15;text-shadow:0 0 18px rgba(250,204,21,.6)}.fx-grade span{font-size:11px;color:#a1a1aa;font-weight:700}
@@ -8977,21 +8977,25 @@ function cpFrDayHTML(wk, f, d) {
     ${away.length ? `<p class="hint" style="margin:8px 0 0">Pas de coaching ce jour-là : ${away.map(x => `<strong>${esc(x.it.name)}</strong> (${esc(x.why)})`).join(', ')}.</p>` : ''}
     <p class="hint" style="margin:8px 0 0">Une heure par chatteur, au début de son shift (dès 17h pour le 16h-22h, dès 23h pour le 22h-4h). Pas de dispatch ni de mise en place pour les subs français.</p>`;
 }
-function cpPageHTML(wk) {
+// frMode : partie « Suivi français » (Carel, Iliane) ; sinon « Suivi global » (planning des superviseurs)
+function cpPageHTML(wk, frMode = false) {
   const me = mySup(), dir = coachDir(), W = cpWeek(wk);
   const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
   const curWk = mondayOf(isoOf(new Date())), today0 = (new Date().getDay() + 6) % 7, d = coachUI.cpDay ?? (wk === curWk ? (new Date().getHours() < 8 && today0 > 0 ? today0 - 1 : today0) : 0);
   const visible = W && (W.status === 'validated' || dir);
   supPenBoot();
-  const tview = coachUI.cpView === 'track' && supPen.ok, gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : dir && !me && coachUI.cpSup && CP_FR[coachUI.cpSup] ? frList().find(f => f.id === coachUI.cpSup) || null : null;
-  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Chatteurs en coaching</button>` : ''}</div>` : '';
-  const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${!fr && x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}${cpFrList().map(f => `<option value="${f.id}" ${fr && fr.id === f.id ? 'selected' : ''}>${esc(f.name)} · sub français</option>`).join('')}</select></label>` : '';
+  const tview = !frMode && coachUI.cpView === 'track' && supPen.ok, gview = !frMode && coachUI.cpView === 'global';
+  const fr = !frMode ? null : myFr() && CP_FR[myFr().id] && !dir ? myFr() : (CP_FR[coachUI.cpFr] && frList().find(f => f.id === coachUI.cpFr)) || cpFrList()[0] || null;
+  const vsw = !frMode ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Chatteurs en coaching</button>` : ''}<button type="button" data-kfiches>Fiches chatters</button></div>` : '';
+  const supSel = frMode ? (dir ? `<label style="display:flex;gap:8px;align-items:center">Sub français <select id="cp-fr">${cpFrList().map(f => `<option value="${f.id}" ${fr && fr.id === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : '')
+    : dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
     if (tview) body = cpTrackHTML(wk);
     else if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${dir ? cpExHTML(wk, d) : ''}</section>`;
+    else if (frMode && !fr) body = '<section class="panel empty"><h2 style="font-size:18px">Aucun sub français configuré</h2></section>';
     else if (fr) { const F = W && (W.status === 'validated' || dir) && (W.fr || {})[fr.id];
       body = !F || !(F.items || []).length ? `<section class="panel empty">${supSel}<h2 style="font-size:18px">Pas encore de chatteurs ${dir ? `pour ${esc(fr.name)}` : 'pour vous'} cette semaine</h2><p class="hint">La Direction fait la répartition le lundi : vous recevez 5 chatteurs sur vos modèles.</p></section>`
         : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${FR_COLOR}"></span> Planning ${esc(fr.name)}</h2><span class="cp-role co">Coaching · sub français</span>${supSel}</div>${days}${cpFrDayHTML(wk, fr, d)}</section>${cpFicheHTML()}${cpDecHTML(wk, {id: fr.id, name: fr.name}, F)}`; }
@@ -9000,8 +9004,21 @@ function cpPageHTML(wk) {
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
   } catch (e) { console.error('[Planning sups]', e); body = `<div class="alert warn">Le planning de ${esc(s ? s.name : '')} n’a pas pu s’afficher (${esc(e.message || e)}). Le reste de la page fonctionne.</div>`; }
   if (tview) return `<div class="stack">${vsw}${body}${cpFicheHTML()}</div>`;
+  if (frMode) { let ov = ''; try { ov = cpFrOverviewHTML(wk, fr); } catch (e) { console.error('[Suivi français]', e); } return `<div class="stack">${ov}${body}</div>`; }
   let rep = ''; try { rep = cpRepartHTML(wk); } catch (e) { console.error('[Planning sups] répartition', e); rep = `<div class="alert warn">La répartition n’a pas pu s’afficher (${esc(e.message || e)}).</div>`; }
   return `<div class="stack">${vsw}${body}${rep}</div>`;
+}
+// Suivi français : chaque sub français et ses chatteurs de la semaine (clic = son planning)
+function cpFrOverviewHTML(wk, cur) {
+  const W = cpWeek(wk), dir = coachDir(), me = myFr(), list = cpFrList().filter(f => dir || (me && me.id === f.id));
+  if (!list.length) return '';
+  const visible = W && (W.status === 'validated' || dir);
+  const card = f => { const items = visible ? (((W.fr || {})[f.id] || {}).items || []) : [];
+    return `<button type="button" class="cpfr-card ${cur && cur.id === f.id ? 'on' : ''}" data-cpfr="${f.id}"><div class="cpfr-h"><span class="g-dot" style="background:${FR_COLOR}"></span><strong>${esc(f.name)}</strong><span class="muted">${plural(items.length, 'chatteur', 'chatteurs')}</span></div>
+      ${items.length ? `<ul>${items.map(it => `<li><span>${esc(it.name)}</span>${it.pid ? ' ' + platBadge(it.pid === 'of' ? 'OF' : 'MYM') : ''}${it.type === 'weak' ? ' <span class="rtag hot">maillon faible</span>' : ''}${/^en progression/i.test(it.why || '') ? ' <span class="rtag newc">2e semaine</span>' : ''}</li>`).join('')}</ul>` : `<p class="hint" style="margin:6px 0 0">${W ? (visible ? 'Aucun chatteur cette semaine.' : 'Répartition pas encore validée.') : 'Répartition pas encore faite (le lundi, dans Suivi global).'}</p>`}</button>`; };
+  return `<section class="panel"><h2 style="margin:0 0 4px">Suivi français · ${esc(planWeekLabel(wk))}</h2>
+    <p class="hint" style="margin:0 0 10px">Les chatteurs coachés cette semaine par les subs français. Cliquez sur un sub pour voir son planning heure par heure.</p>
+    <div class="cpfr-grid">${list.map(card).join('')}</div></section>`;
 }
 /* ---------- Chatteurs en coaching (propriétaire, Clément, Mika et Billy : liste sup_penalites_acces) ----------
    Tous les chatteurs du planning des sups de la semaine, avec leur superviseur et l'évolution de leurs chiffres :
@@ -9050,6 +9067,9 @@ function cpTrackHTML(wk) {
 function bindCp(main, wk) {
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   main.querySelector('#cp-sup')?.addEventListener('change', e => { coachUI.cpSup = e.target.value; coachUI.cpk = null; rr(); });
+  main.querySelector('#cp-fr')?.addEventListener('change', e => { coachUI.cpFr = e.target.value; coachUI.cpk = null; rr(); });
+  main.querySelectorAll('[data-cpfr]').forEach(b => b.addEventListener('click', () => { coachUI.cpFr = b.dataset.cpfr; coachUI.cpk = null; rr(); }));
+  main.querySelectorAll('[data-kfiches]').forEach(b => b.addEventListener('click', () => { coachUI.mode = 'global'; coachUI.gtab = 'fiches'; render(); window.scrollTo(0, 0); }));
   main.querySelector('#trk-sup')?.addEventListener('change', e => { coachUI.trkSup = e.target.value; rr(); });
   const exOf = () => { const t0 = (new Date().getDay() + 6) % 7, date = addDaysIso(wk, coachUI.cpDay ?? (new Date().getHours() < 8 && t0 > 0 ? t0 - 1 : t0)); const st = cpState(); st.ex ||= {}; return [date, st.ex[date] ||= {}]; };
   const exClean = date => { const st = cpState(), e = st.ex[date]; if (e && !Object.keys(e.s || {}).length && !Object.keys(e.off || {}).length) delete st.ex[date]; };
@@ -9112,18 +9132,22 @@ function coachAsHTML() {
 }
 // Deux grands boutons : Suivi global (tous les chatters) / Maillons faibles (rouge-orange)
 function coachModeHTML(wk) {
-  const m = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan'), nWeak = Object.keys(glWeak(wk)).length, me = mySup();
-  const mineWeak = me ? Object.values(glWeak(wk)).filter(it => it.sup === me.id).length : 0;
-  const pW = cpWeek(wk), mineN = me && pW && pW.sups && pW.sups[me.id] ? (pW.sups[me.id].items || []).length : 0;
+  // Deux parties seulement (demande du 03/12) : Suivi global (planning des sups) et Suivi français. L'ancien suivi global
+  // (calendrier des feedbacks, 164 chatteurs) et les maillons faibles ne sont plus affichés ; leurs données restent en base.
+  const m = coachModeOf(), me = mySup(), W = cpWeek(wk), mineN = me && W && W.sups && W.sups[me.id] ? (W.sups[me.id].items || []).length : 0;
+  const nFr = W ? Object.values(W.fr || {}).reduce((n, F) => n + ((F && F.items) || []).length, 0) : 0;
   return `<nav class="pswitch kmode" aria-label="Partie du suivi">
-    <button type="button" class="psw gl ${m === 'plan' ? 'on' : ''}" data-kmode="plan"><span class="psw-b">⏱</span><span class="psw-t">${me ? `Planning ${esc(me.name)}` : 'Planning des sups'}<small>${pW ? (pW.status === 'validated' ? (me ? plural(mineN, 'chatteur', 'chatteurs') + ' cette semaine' : 'répartition validée') : 'répartition en brouillon') : 'répartition pas encore faite'}</small></span></button>
-    <button type="button" class="psw gl ${m === 'global' ? 'on' : ''}" data-kmode="global"><span class="psw-b">★</span><span class="psw-t">Suivi global<small>${Object.keys(coachState.global || {}).length} chatters</small></span></button>
-    <button type="button" class="psw fr ${m === 'fr' ? 'on' : ''}" data-kmode="fr"><span class="psw-b">FR</span><span class="psw-t">Suivi français<small>${Object.keys(frActive(wk)).length} chatters</small></span></button>
-    <button type="button" class="psw weak ${m === 'weak' ? 'on' : ''}" data-kmode="weak"><span class="psw-b">!</span><span class="psw-t">Maillons faibles<small>${nWeak ? `${nWeak} cette semaine${mineWeak ? ` · ${mineWeak} pour vous` : ''}` : 'liste pas encore validée'}</small></span></button></nav>`;
+    <button type="button" class="psw gl ${m !== 'fr' ? 'on' : ''}" data-kmode="plan"><span class="psw-b">★</span><span class="psw-t">Suivi global<small>${W ? (W.status === 'validated' ? (me ? plural(mineN, 'chatteur', 'chatteurs') + ' pour vous cette semaine' : 'répartition validée') : 'répartition en brouillon') : 'répartition pas encore faite'}</small></span></button>
+    <button type="button" class="psw fr ${m === 'fr' ? 'on' : ''}" data-kmode="fr"><span class="psw-b">FR</span><span class="psw-t">Suivi français<small>${plural(nFr, 'chatteur', 'chatteurs')} cette semaine</small></span></button></nav>`;
+}
+// Partie affichée : « fr » ou « plan » (Suivi global) ; « global » ne sert plus qu'à la recherche des fiches chatters
+function coachModeOf() {
+  const m = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan');
+  return m === 'fr' ? 'fr' : m === 'global' && coachUI.gtab === 'fiches' ? 'fiches' : 'plan';
 }
 function bindCoachMode(main) {
   main.querySelectorAll('[data-kmode]').forEach(b => b.addEventListener('click', () => { coachUI.mode = b.dataset.kmode; render(); }));
-  const set = v => { coachUI.asSup = v || null; coachUI.gtab = null; coachUI.calSup = null; coachUI.tab = null; if (String(v || '').startsWith('fr-')) coachUI.mode = 'fr'; else if (coachUI.mode === 'fr' && v) coachUI.mode = 'global'; render(); window.scrollTo(0, 0); };
+  const set = v => { coachUI.asSup = v || null; coachUI.gtab = null; coachUI.calSup = null; coachUI.tab = null; if (String(v || '').startsWith('fr-')) { coachUI.mode = 'fr'; coachUI.cpFr = v; } else if (coachUI.mode === 'fr' && v) coachUI.mode = 'plan'; render(); window.scrollTo(0, 0); };
   main.querySelector('#k-as')?.addEventListener('change', e => set(e.target.value));
   main.querySelector('#k-as-off')?.addEventListener('click', () => set(''));
 }
@@ -9136,10 +9160,15 @@ function renderCoaching(main) {
       <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), mondayOf(isoOf(new Date())), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="kw-next" type="button" aria-label="Semaine suivante">›</button></div></div>`
     + coachAsHTML() + coachModeHTML(wk);
-  const mode = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan');
-  if (mode === 'plan') { main.innerHTML = head + cpPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return; }
-  if (mode === 'fr') { main.innerHTML = head + frPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindFr(main, wk); bindWeekSteps(main); return; }
-  if (mode === 'global') { renderGlobal(main, wk, head); bindCoachMode(main); return; }
+  const mode = coachModeOf();
+  if (mode === 'fiches') {
+    const sw = `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" data-kback="sup">${mySup() ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" data-kback="global">Vue globale</button><button type="button" class="on">Fiches chatters</button></div>`;
+    main.innerHTML = head + sw + fxPageHTML(); bindCoachHead(wk); bindCoachMode(main); bindFx(main);
+    main.querySelectorAll('[data-kback]').forEach(b => b.addEventListener('click', () => { coachUI.mode = 'plan'; coachUI.cpView = b.dataset.kback; render(); window.scrollTo(0, 0); }));
+    return;
+  }
+  if (mode === 'fr') { main.innerHTML = head + cpPageHTML(wk, true); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return; }
+  main.innerHTML = head + cpPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return;
   setTimeout(() => bindCoachMode(main));
   if (!coachDir()) { main.innerHTML = head + coachSupView(wk); bindCoachHead(wk); bindCoachCards(main, wk); return; }
   const meSup = mySup();
