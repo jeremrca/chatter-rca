@@ -6695,9 +6695,9 @@ function suiviSuggestions() {
 }
 
 /* ---------- Page ---------- */
-/* ---------- Pénalités superviseurs ----------
+/* ---------- Primes et pénalités superviseurs ----------
    Table privée sup_penalites (Supabase, RLS) : visible uniquement par les comptes de sup_penalites_acces
-   (le propriétaire, Clément et Billy). Hors connexion (aperçu local), gardées dans ce navigateur. */
+   (le propriétaire, Clément, Mika et Billy). kind = 'pen' (pénalité, malus) ou 'pri' (prime, bonus) ; pts toujours positif. Hors connexion (aperçu local), gardées dans ce navigateur. */
 const LS_SUPPEN = 'rca.suppen';
 const supPen = {checkedFor: null, ok: false, remote: false, rows: [], nom: ''};
 async function supPenBoot() {
@@ -6717,7 +6717,7 @@ async function supPenLoad() {
   catch (e) { toast('Pénalités superviseurs : ' + e.message, true); }
 }
 async function supPenSave(v, id) {
-  const row = {wk: mondayOf(v.date), date: v.date, sup_id: v.sup_id || null, sup_name: v.sup_name, pts: +v.pts || 0, motif: v.motif || null};
+  const row = {wk: mondayOf(v.date), date: v.date, kind: v.kind === 'pri' ? 'pri' : 'pen', sup_id: v.sup_id || null, sup_name: v.sup_name, pts: +v.pts || 0, motif: v.motif || null};
   if (!supPen.remote) {
     const list = lsGet(LS_SUPPEN, []), i = id ? list.findIndex(r => r.id === id) : -1;
     if (i >= 0) list[i] = {...list[i], ...row}; else list.unshift({id: 'l' + Date.now().toString(36), ...row, created_by: supPen.nom, created_at: new Date().toISOString()});
@@ -6732,33 +6732,38 @@ async function supPenDel(id) {
   await Sync.persoApi(`/rest/v1/sup_penalites?id=eq.${encodeURIComponent(id)}`, {method: 'DELETE'});
   await supPenLoad();
 }
+const spPri = r => r.kind === 'pri';
 function supPenHTML(wk) {
   const rows = supPen.rows.filter(r => r.wk === wk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const ym = wk.slice(0, 7), month = supPen.rows.filter(r => String(r.date).slice(0, 7) === ym);
-  const tot = list => { const m = new Map(); for (const r of list) { const x = m.get(r.sup_name) || {n: 0, pts: 0}; x.n++; x.pts += +r.pts || 0; m.set(r.sup_name, x); } return [...m].sort((a, b) => b[1].pts - a[1].pts); };
-  const chips = list => list.map(([n, x]) => `<span class="pill" style="background:rgba(167,139,250,.14);color:#ddd6fe;margin:0 6px 6px 0">${esc(n)} · −${nf(x.pts, 0, 1)} pts${x.n > 1 ? ` (${x.n})` : ''}</span>`).join('');
+  const sum = list => list.reduce((a, r) => a + (spPri(r) ? 1 : -1) * (+r.pts || 0), 0);
+  const sgn = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(v), 0, 1)} pts`;
+  const tot = list => { const m = new Map(); for (const r of list) { const x = m.get(r.sup_name) || {pri: 0, pen: 0, net: 0}; x[spPri(r) ? 'pri' : 'pen']++; x.net += (spPri(r) ? 1 : -1) * (+r.pts || 0); m.set(r.sup_name, x); } return [...m].sort((a, b) => a[1].net - b[1].net); };
+  const chips = list => list.map(([n, x]) => `<span class="pill" style="background:${x.net >= 0 ? 'rgba(69,208,143,.14);color:#bbf7d0' : 'rgba(240,96,94,.14);color:#fecaca'};margin:0 6px 6px 0">${esc(n)} · ${sgn(x.net)}${x.pri + x.pen > 1 ? ` (${[x.pri ? plural(x.pri, 'prime', 'primes') : '', x.pen ? plural(x.pen, 'pénalité', 'pénalités') : ''].filter(Boolean).join(', ')})` : ''}</span>`).join('');
+  const nPri = rows.filter(spPri).length, nPen = rows.length - nPri;
   return `<section class="panel sui-card" style="--tc:#a78bfa">
-    <div class="sui-bar"><button class="btn primary" id="sp-add" type="button">+ Ajouter une pénalité superviseur</button>
-      <span class="muted sui-total">${rows.length ? `${plural(rows.length, 'pénalité', 'pénalités')} · −${nf(rows.reduce((a, r) => a + (+r.pts || 0), 0), 0, 1)} pts` : ''}</span></div>
-    ${rows.length ? `<div style="margin:4px 0 10px">${chips(tot(rows))}</div><div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Date</th><th>Malus</th><th>Superviseur</th><th>Motif</th><th>Ajoutée par</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="click" data-spid="${esc(r.id)}" tabindex="0" title="Cliquer pour modifier"><td>${fmtDateFr(r.date)}</td><td><span class="ptsb pen">−${esc(nf(+r.pts || 0, 0, 1))}</span></td><td><strong>${esc(r.sup_name || '')}</strong></td><td>${esc(r.motif || '')}</td><td class="muted">${esc(r.created_by || '')}</td></tr>`).join('')}
+    <div class="sui-bar"><button class="btn primary" id="sp-add-pri" type="button">+ Ajouter une prime superviseur</button><button class="btn" id="sp-add" type="button">+ Ajouter une pénalité superviseur</button>
+      <span class="muted sui-total">${rows.length ? `${[nPri ? plural(nPri, 'prime', 'primes') : '', nPen ? plural(nPen, 'pénalité', 'pénalités') : ''].filter(Boolean).join(' · ')} · total ${sgn(sum(rows))}` : ''}</span></div>
+    ${rows.length ? `<div style="margin:4px 0 10px">${chips(tot(rows))}</div><div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Date</th><th>Type</th><th>Points</th><th>Superviseur</th><th>Motif</th><th>Ajoutée par</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="click" data-spid="${esc(r.id)}" tabindex="0" title="Cliquer pour modifier"><td>${fmtDateFr(r.date)}</td><td>${spPri(r) ? '<span class="sc-hi">Prime</span>' : '<span class="sc-lo">Pénalité</span>'}</td><td><span class="ptsb ${spPri(r) ? 'pri' : 'pen'}">${spPri(r) ? '+' : '−'}${esc(nf(+r.pts || 0, 0, 1))}</span></td><td><strong>${esc(r.sup_name || '')}</strong></td><td>${esc(r.motif || '')}</td><td class="muted">${esc(r.created_by || '')}</td></tr>`).join('')}
     </tbody></table></div>`
-    : `<div class="empty" style="padding:34px 10px"><div style="font-size:15px;color:var(--text);font-weight:600">Aucune pénalité superviseur pour la ${esc(planWeekLabel(wk))}</div></div>`}
-    ${month.length ? `<p class="hint" style="margin:12px 0 6px"><b>Depuis le début du mois</b></p><div>${chips(tot(month))}</div>` : ''}
+    : `<div class="empty" style="padding:34px 10px"><div style="font-size:15px;color:var(--text);font-weight:600">Aucune prime ni pénalité superviseur pour la ${esc(planWeekLabel(wk))}</div></div>`}
+    ${month.length ? `<p class="hint" style="margin:12px 0 6px"><b>Depuis le début du mois</b> (primes moins pénalités)</p><div>${chips(tot(month))}</div>` : ''}
   </section>
-  <p class="hint" style="text-align:center;font-size:12px;margin:0">🔒 Visible uniquement par le propriétaire, Clément et Billy. Les superviseurs ne voient pas cet onglet.</p>`;
+  <p class="hint" style="text-align:center;font-size:12px;margin:0">🔒 Visible uniquement par le propriétaire, Clément, Mika et Billy. Les superviseurs ne voient pas cet onglet.</p>`;
 }
-function supPenEdit(wk, id) {
-  const today = isoOf(new Date()), cur = id ? {...supPen.rows.find(r => r.id === id)} : {date: today >= wk && today <= addDaysIso(wk, 6) ? today : addDaysIso(wk, 6), pts: 5};
+function supPenEdit(wk, id, kind0) {
+  const today = isoOf(new Date()), cur = id ? {...supPen.rows.find(r => r.id === id)} : {date: today >= wk && today <= addDaysIso(wk, 6) ? today : addDaysIso(wk, 6), pts: 5, kind: kind0 || 'pen'};
+  const pri = spPri(cur), nom = pri ? 'prime' : 'pénalité', sg = pri ? '+' : '−';
   const sups = supList(), f = (label, html, wide) => `<label class="sf ${wide ? 'wide' : ''}"><span>${label}</span>${html}</label>`;
   const known = sups.some(x => x.id === cur.sup_id || x.name === cur.sup_name);
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:#a78bfa"><h3><span class="sdot"></span>${id ? 'Modifier la pénalité superviseur' : 'Ajouter une pénalité superviseur'}</h3>
+  bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:${pri ? '#45d08f' : '#f0605e'}"><h3><span class="sdot"></span>${id ? `Modifier la ${nom} superviseur` : `Ajouter une ${nom} superviseur`}</h3>
     <form class="sform" novalidate>
       ${f('Date', `<input type="date" name="date" value="${esc(cur.date || '')}" required>`)}
-      ${f('Malus (points)', `<div class="qrow">${[2, 5, 10].map(v => `<button type="button" class="qpt ${+cur.pts === v ? 'on' : ''}" data-qpt="${v}">−${v}</button>`).join('')}<input type="number" name="pts" min="0" step="any" value="${esc(cur.pts ?? '')}" style="max-width:90px"></div>`)}
+      ${f(pri ? 'Bonus (points)' : 'Malus (points)', `<div class="qrow">${[2, 5, 10].map(v => `<button type="button" class="qpt ${+cur.pts === v ? 'on' : ''}" data-qpt="${v}">${sg}${v}</button>`).join('')}<input type="number" name="pts" min="0" step="any" value="${esc(cur.pts ?? '')}" style="max-width:90px"></div>`)}
       ${f('Superviseur', `<select name="sup" required><option value="">— choisir —</option>${sups.map(x => `<option value="${esc(x.id)}" ${x.id === cur.sup_id || (!cur.sup_id && x.name === cur.sup_name) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}${cur.sup_name && !known ? `<option value="" selected>${esc(cur.sup_name)}</option>` : ''}</select>`)}
-      ${f('Motif', `<div class="qrow" style="margin-bottom:6px">${['Trop de coupures', 'Erreur'].map(v => `<button type="button" class="qpt" data-qm="${v}">${v}</button>`).join('')}</div><textarea name="motif" rows="2" placeholder="Coupures répétées, erreur de planning ou de dispatch…">${esc(cur.motif || '')}</textarea>`, true)}
+      ${f('Motif', `<div class="qrow" style="margin-bottom:6px">${(pri ? ['Très bon suivi des chatters', 'Remplacement'] : ['Trop de coupures', 'Erreur']).map(v => `<button type="button" class="qpt" data-qm="${v}">${v}</button>`).join('')}</div><textarea name="motif" rows="2" placeholder="${pri ? 'Chatteurs en progrès, remplacement au pied levé…' : 'Coupures répétées, erreur de planning ou de dispatch…'}">${esc(cur.motif || '')}</textarea>`, true)}
     </form>
     <div id="sp-err" class="sc-lo" style="min-height:18px;font-size:13px;margin-top:6px"></div>
     <div class="acts">${id ? '<button class="btn danger" data-a="del" type="button" style="margin-right:auto">Supprimer</button>' : ''}<button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn primary" data-a="1" type="button">${id ? 'Enregistrer' : 'Ajouter'}</button></div></div>`;
@@ -6772,11 +6777,11 @@ function supPenEdit(wk, id) {
     if (a.dataset.a === '0') return close();
     a.disabled = true;
     try {
-      if (a.dataset.a === 'del') { if (!confirm('Supprimer cette pénalité superviseur ?')) { a.disabled = false; return; } await supPenDel(id); close(); toast('Pénalité superviseur supprimée.'); render(); return; }
+      if (a.dataset.a === 'del') { if (!confirm(`Supprimer cette ${nom} superviseur ?`)) { a.disabled = false; return; } await supPenDel(id); close(); toast(pri ? 'Prime superviseur supprimée.' : 'Pénalité superviseur supprimée.'); render(); return; }
       const sel = form.sup.selectedOptions[0], sup = sups.find(x => x.id === form.sup.value);
-      const v = {date: form.date.value, pts: form.pts.value, sup_id: sup ? sup.id : cur.sup_id || null, sup_name: sup ? sup.name : (sel && sel.textContent !== '— choisir —' ? sel.textContent : ''), motif: form.motif.value.trim()};
-      if (!v.date || !v.sup_name || !(+v.pts > 0)) { err.textContent = 'Il faut une date, un superviseur et un malus.'; a.disabled = false; return; }
-      await supPenSave(v, id); close(); toast(id ? 'Pénalité superviseur modifiée.' : 'Pénalité superviseur ajoutée.'); suiviUI.week = mondayOf(v.date); render();
+      const v = {date: form.date.value, kind: pri ? 'pri' : 'pen', pts: form.pts.value, sup_id: sup ? sup.id : cur.sup_id || null, sup_name: sup ? sup.name : (sel && sel.textContent !== '— choisir —' ? sel.textContent : ''), motif: form.motif.value.trim()};
+      if (!v.date || !v.sup_name || !(+v.pts > 0)) { err.textContent = `Il faut une date, un superviseur et un ${pri ? 'bonus' : 'malus'}.`; a.disabled = false; return; }
+      await supPenSave(v, id); close(); toast(pri ? (id ? 'Prime superviseur modifiée.' : 'Prime superviseur ajoutée.') : (id ? 'Pénalité superviseur modifiée.' : 'Pénalité superviseur ajoutée.')); suiviUI.week = mondayOf(v.date); render();
     } catch (ex) { err.textContent = `Pas enregistré : ${ex.message}`; a.disabled = false; }
   });
   document.body.appendChild(bg); form.date.focus();
@@ -6795,7 +6800,7 @@ function renderSuivi(main) {
     <div class="picker viewpick"><button class="btn ghost small-btn" id="sw-prev" type="button" aria-label="Semaine précédente">‹</button>
       <select id="sw-sel">${weeksAvail.map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="sw-next" type="button" aria-label="Semaine suivante">›</button></div></div>`;
-  const tabs = `<div class="ptopt sui-tabs" role="tablist">${['pen', 'rea', 'pri'].map(k => `<button type="button" class="${tab === k ? 'on' : ''}" data-stab="${k}" style="--tc:${SUIVI_KINDS[k].color}"><span class="sdot"></span>${SUIVI_KINDS[k].label} <span class="sub">${counts[k] || ''}</span></button>`).join('')}${supPen.ok ? `<button type="button" class="${tab === 'sup' ? 'on' : ''}" data-stab="sup" style="--tc:#a78bfa" title="Visible uniquement par le propriétaire, Clément et Billy"><span class="sdot"></span>🔒 Pénalités superviseurs <span class="sub">${supPen.rows.filter(r => r.wk === wk).length || ''}</span></button>` : ''}<button type="button" class="${tab === 'bilan' ? 'on' : ''}" data-stab="bilan">Bilan de la semaine</button></div>`;
+  const tabs = `<div class="ptopt sui-tabs" role="tablist">${['pen', 'rea', 'pri'].map(k => `<button type="button" class="${tab === k ? 'on' : ''}" data-stab="${k}" style="--tc:${SUIVI_KINDS[k].color}"><span class="sdot"></span>${SUIVI_KINDS[k].label} <span class="sub">${counts[k] || ''}</span></button>`).join('')}${supPen.ok ? `<button type="button" class="${tab === 'sup' ? 'on' : ''}" data-stab="sup" style="--tc:#a78bfa" title="Visible uniquement par le propriétaire, Clément, Mika et Billy"><span class="sdot"></span>🔒 Prime/pénalité superviseur <span class="sub">${supPen.rows.filter(r => r.wk === wk).length || ''}</span></button>` : ''}<button type="button" class="${tab === 'bilan' ? 'on' : ''}" data-stab="bilan">Bilan de la semaine</button></div>`;
   let body;
   if (tab === 'bilan') body = suiviBilanHTML(wk);
   else if (tab === 'sup') body = supPenHTML(wk);
@@ -6825,7 +6830,8 @@ function renderSuivi(main) {
   document.getElementById('sw-sel').addEventListener('change', e => goW(e.target.value));
   main.querySelectorAll('[data-stab]').forEach(b => b.addEventListener('click', () => { suiviUI.tab = b.dataset.stab; render(); }));
   if (tab === 'sup') {
-    document.getElementById('sp-add').addEventListener('click', () => supPenEdit(wk, null));
+    document.getElementById('sp-add').addEventListener('click', () => supPenEdit(wk, null, 'pen'));
+    document.getElementById('sp-add-pri').addEventListener('click', () => supPenEdit(wk, null, 'pri'));
     main.querySelectorAll('[data-spid]').forEach(tr => { const open = () => supPenEdit(wk, tr.dataset.spid); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); }); });
   } else if (tab !== 'bilan') {
     document.getElementById('s-add').addEventListener('click', () => suiviEdit(wk, tab, null));
@@ -8841,7 +8847,7 @@ function cpPageHTML(wk) {
   const visible = W && (W.status === 'validated' || dir);
   supPenBoot();
   const tview = coachUI.cpView === 'track' && supPen.ok, gview = coachUI.cpView === 'global', fr = !me && myFr() && CP_FR[myFr().id] ? myFr() : dir && !me && coachUI.cpSup && CP_FR[coachUI.cpSup] ? frList().find(f => f.id === coachUI.cpSup) || null : null;
-  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément et Billy">🔒 Chatteurs en coaching</button>` : ''}</div>` : '';
+  const vsw = true ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Chatteurs en coaching</button>` : ''}</div>` : '';
   const supSel = dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${!fr && x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}${cpFrList().map(f => `<option value="${f.id}" ${fr && fr.id === f.id ? 'selected' : ''}>${esc(f.name)} · sub français</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
@@ -8859,7 +8865,7 @@ function cpPageHTML(wk) {
   let rep = ''; try { rep = cpRepartHTML(wk); } catch (e) { console.error('[Planning sups] répartition', e); rep = `<div class="alert warn">La répartition n’a pas pu s’afficher (${esc(e.message || e)}).</div>`; }
   return `<div class="stack">${vsw}${body}${rep}</div>`;
 }
-/* ---------- Chatteurs en coaching (propriétaire, Clément et Billy : liste sup_penalites_acces) ----------
+/* ---------- Chatteurs en coaching (propriétaire, Clément, Mika et Billy : liste sup_penalites_acces) ----------
    Tous les chatteurs du planning des sups de la semaine, avec leur superviseur et l'évolution de leurs chiffres :
    la dernière semaine importée avant le début du coaching comparée à la dernière semaine importée depuis. */
 function cpTrackHTML(wk) {
@@ -8901,7 +8907,7 @@ function cpTrackHTML(wk) {
     </tbody></table></div>
     <p class="hint" style="margin:10px 0 0">Chiffres : la dernière semaine importée <strong>avant</strong> le début du coaching → la dernière semaine importée <strong>depuis</strong> (en vert : mieux, en rouge : moins bien ; pour la réponse, plus court = mieux). Tant qu’aucun import ne couvre la période de coaching, seule la valeur d’avant s’affiche.${lastEnd ? ` Dernier import : semaine finissant le ${esc(fmtDateFr(lastEnd))}.` : ''} Cliquer sur un chatteur ouvre sa fiche.</p>
   </section>
-  <p class="hint" style="text-align:center;font-size:12px;margin:0">🔒 Visible uniquement par le propriétaire, Clément et Billy. Les superviseurs ne voient pas cette vue.</p>`;
+  <p class="hint" style="text-align:center;font-size:12px;margin:0">🔒 Visible uniquement par le propriétaire, Clément, Mika et Billy. Les superviseurs ne voient pas cette vue.</p>`;
 }
 function bindCp(main, wk) {
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
