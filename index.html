@@ -300,7 +300,7 @@ tr.issue-error .issues{color:var(--red)}
 .fx-card{position:relative;max-width:560px;border-radius:26px;padding:22px;background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--pc) 26%,transparent),transparent 60%),linear-gradient(180deg,#1b1424,#0f0d15);border:1.5px solid color-mix(in srgb,var(--pc) 55%,transparent);box-shadow:0 0 40px color-mix(in srgb,var(--pc) 18%,transparent);color:#fff}
 .fx-top{display:flex;align-items:center;gap:16px}
 .fx-ava{width:76px;height:76px;border-radius:22px;display:grid;place-items:center;font-size:26px;font-weight:900;flex:none;background:linear-gradient(135deg,var(--pc),#a855f7);box-shadow:0 0 24px color-mix(in srgb,var(--pc) 55%,transparent)}
-.fx-nm{font-size:25px;font-weight:900;line-height:1.1}.fx-sub{color:#a1a1aa;font-size:13px;margin-top:5px}
+.fx-nm{font-size:25px;font-weight:900;line-height:1.1}.fx-sub{color:#a1a1aa;font-size:13px;margin-top:5px}.fx-start{color:#a1a1aa;font-size:12.5px;margin-top:4px}.fx-start strong{color:#e4e4e7}.fx-start span{color:#71717a}
 .fx-pill{display:inline-block;font-size:11px;font-weight:900;padding:1px 9px;border-radius:99px;background:var(--pc);color:#0b0b0f;margin-right:6px;letter-spacing:.04em}
 .fx-weak{display:inline-block;margin-top:6px;font-size:11px;font-weight:900;padding:2px 9px;border-radius:7px;background:linear-gradient(90deg,#ef4444,#f97316);text-transform:uppercase;letter-spacing:.04em}.fx-weak.new{background:#22c55e;color:#052e16}
 .fx-grade{margin-left:auto;text-align:center;flex:none}.fx-grade b{display:block;font-size:46px;font-weight:900;line-height:1;color:#facc15;text-shadow:0 0 18px rgba(250,204,21,.6)}.fx-grade span{font-size:11px;color:#a1a1aa;font-weight:700}
@@ -4220,12 +4220,12 @@ const weekOf = wk => planState.weeks[wk];
 // Qui travaille réellement : le remplaçant s'il y en a un, sinon le prévu s'il n'est pas absent
 const workerOf = e => e.r ? e.r : (e.a ? null : e.n);
 
-/* ---------- Nouveaux chatters : 5 premiers shifts travaillés, dans l'ordre chronologique ---------- */
+/* ---------- Nouveaux chatters : 7 premiers jours, et au moins les 5 premiers shifts travaillés ---------- */
 function newHighlights() {
   const flagged = new Map(Object.entries(planState.chatters || {}).filter(([, c]) => c && c.isNew).map(([k, c]) => [k, c]));
   const out = new Map();
   if (!flagged.size) return out;
-  const counts = {};
+  const counts = {}, first = {};
   const models = activeModels();
   for (const wk of Object.keys(planState.weeks).sort()) {
     const W = planState.weeks[wk];
@@ -4239,7 +4239,8 @@ function newHighlights() {
             const k = normName(one), c = flagged.get(k);
             if (!c || seen.has(k) || (c.since && date < c.since)) continue;
             seen.add(k); counts[k] = (counts[k] || 0) + 1;
-            if (counts[k] <= NEW_SHIFTS) out.set(`${wk}|${d}|${s}|${k}`, counts[k]);
+            const base = c.since || first[k] || (first[k] = date);   // sans date d'onboarding : son 1er shift au planning
+            if (counts[k] <= NEW_SHIFTS || date < addDaysIso(base, NEW_DAYS)) out.set(`${wk}|${d}|${s}|${k}`, counts[k]);
           }
         }
       }
@@ -4248,6 +4249,20 @@ function newHighlights() {
   return out;
 }
 const isFlaggedNew = name => !!(planState.chatters[normName(name)] || {}).isNew;
+// Premier jour dans l'agence : la fiche d'onboarding, sinon la date « nouveau » enregistrée au planning
+const NEW_DAYS = 7;   // un nouveau chatter reste « nouveau » (en vert) au moins 7 jours, et au moins sur ses 5 premiers shifts
+function chStart(name) {
+  let j = null; try { j = joinedOf(name); } catch {}
+  if (j) return {date: j, src: 'onb'};
+  const c = (planState.chatters || {})[normName(String(name || '').replace(/\s+(mym|of)$/i, '').trim())] || (planState.chatters || {})[normName(name)];
+  return c && c.isNew && c.since ? {date: c.since, src: 'flag'} : null;
+}
+// Jour 1 à 7 de l'arrivée (null : plus nouveau ou date inconnue)
+function newDayOf(name, date = isoOf(new Date())) {
+  const st = chStart(name); if (!st || date < st.date) return null;
+  const n = Math.round((parseDate(date) - parseDate(st.date)) / 864e5) + 1;
+  return n <= NEW_DAYS ? n : null;
+}
 function knownChatters() {
   const set = new Map();
   for (const W of Object.values(planState.weeks)) for (const list of Object.values(W.cells || {})) for (const e of list) for (const n of [e.n, ...(e.r ? e.r.split('/') : [])]) { const t = (n || '').trim(); if (t) set.set(normName(t), t); }
@@ -4284,7 +4299,7 @@ function createWeek(wk, fromWk) {
 /* ---------- Affichage ---------- */
 function chipHTML(e, wk, d, s, hl, ov) {
   const nk = n => hl.get(`${wk}|${d}|${s}|${normName(n)}`);
-  const nm0 = n => { const i = nk(n); return i ? `<span class="pc new" title="Nouveau : shift ${i}/${NEW_SHIFTS}">${planDot(n)}${esc(n)}</span>` : `<span class="pc">${planDot(n)}${esc(n)}</span>`; };
+  const nm0 = n => { const i = nk(n); return i ? `<span class="pc new" title="Nouveau chatter : ${i === 1 ? '1er' : i + 'e'} shift">${planDot(n)}${esc(n)}</span>` : `<span class="pc">${planDot(n)}${esc(n)}</span>`; };
   const nm = n => { const o = ov && ov.get(rosterKey(n)); return o ? `<span class="mover" title="${esc(n)} : ${o} modèles cette semaine (maximum ${MODEL_MAX}). Cette modèle n’est pas une de ses ${MODEL_MAX} principales.">${nm0(n)}<b>${o}</b></span>` : nm0(n); };
   if (e.r) return `<span class="pchip rep" title="${esc(e.n)} remplacé(e) par ${esc(e.r)}"><s>${esc(e.n)}</s><span class="arr">→</span>${e.r.split('/').map(x => nm(x.trim())).join(' / ')}</span>`;
   if (e.a) return `<span class="pchip"><span class="pc abs" title="Absent(e)">${esc(e.n)}</span></span>`;
@@ -4908,7 +4923,7 @@ function renderPlanning(main) {
         ${planState.weeks[nextWk] ? `<button class="btn ghost" id="p-gonext" type="button">Voir la semaine suivante ›</button>` : dspAnyRef() ? `<button class="btn primary" id="p-next" type="button">Préparer la semaine suivante</button>` : ''}
         ${dspAnyRef() ? '<button class="btn ghost" id="p-xls" type="button">Importer un Excel</button>' : ''}
       </div>
-      <div class="plegend"><span><span class="pc new">Prénom</span> nouveau (${NEW_SHIFTS} premiers shifts)</span><span><span class="pc abs">Prénom</span> absent</span><span><span class="pc cut">Prénom</span> coupure de courant</span><span><span class="pc late">Prénom</span> retard</span><span><span class="offwrap"><span class="pc renf">Prénom</span><b class="rftag">RENFORT</b></span> renfort</span><span><span class="offwrap"><span class="pc">Prénom</span><b class="offtag">OFF</b></span> planifié sur son jour OFF</span><span><span class="pchip rep"><s>Prévu</s><span class="arr">→</span><span class="pc">Remplaçant</span></span> remplacement</span><span><span class="mover"><span class="pc">Prénom</span><b>6</b></span> plus de ${MODEL_MAX} modèles cette semaine</span>${planProfOn() ? '<span><i class="plet S">S</i><i class="plet C">C</i><i class="plet E">E</i><i class="plet N">NEW</i>lettre du chatteur (14 derniers jours), survolez pour le levier ; <span class="pdot a"></span>pas de chiffres, seulement retards / pénalités</span>' : ''}<span class="muted">Cliquez sur un prénom pour voir son profil et lui faire un feedback, sur le reste de la case pour la modifier.</span></div>
+      <div class="plegend"><span><span class="pc new">Prénom</span> nouveau (${NEW_DAYS} premiers jours, au moins ${NEW_SHIFTS} shifts)</span><span><span class="pc abs">Prénom</span> absent</span><span><span class="pc cut">Prénom</span> coupure de courant</span><span><span class="pc late">Prénom</span> retard</span><span><span class="offwrap"><span class="pc renf">Prénom</span><b class="rftag">RENFORT</b></span> renfort</span><span><span class="offwrap"><span class="pc">Prénom</span><b class="offtag">OFF</b></span> planifié sur son jour OFF</span><span><span class="pchip rep"><s>Prévu</s><span class="arr">→</span><span class="pc">Remplaçant</span></span> remplacement</span><span><span class="mover"><span class="pc">Prénom</span><b>6</b></span> plus de ${MODEL_MAX} modèles cette semaine</span>${planProfOn() ? '<span><i class="plet S">S</i><i class="plet C">C</i><i class="plet E">E</i><i class="plet N">NEW</i>lettre du chatteur (14 derniers jours), survolez pour le levier ; <span class="pdot a"></span>pas de chiffres, seulement retards / pénalités</span>' : ''}<span class="muted">Cliquez sur un prénom pour voir son profil et lui faire un feedback, sur le reste de la case pour la modifier.</span></div>
     </section>
     ${q ? `<section class="panel"><h2>Planning de « ${esc(planUI.q)} » · ${esc(planWeekLabel(wk))}</h2>${found.length ? `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Jour</th><th>Shift</th><th>Modèle</th><th>Statut</th></tr></thead><tbody>${found.map(x => `<tr><td>${PLAN_DAYS_LONG[x.dd]} ${parseDate(addDaysIso(wk, x.dd)).toLocaleDateString('fr-FR', {day:'numeric', month:'short'})}</td><td>${PLAN_SHIFTS[x.s]}</td><td>${esc(modelLabel(x.m))}</td><td>${x.e.r ? `remplacé(e) par ${esc(x.e.r)}` : x.e.a ? '<span class="sc-lo">absent</span>' : x.e.c ? '<span class="pc cut">coupure de courant</span>' : x.e.l ? '<span class="pc late">retard</span>' : 'prévu'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint" style="margin:0">Aucun shift trouvé cette semaine.</p>'}</section>` : ''}
     ${planSafe('Rappels du jour (reste à planifier, absences, OFF)', () => {
@@ -5874,12 +5889,18 @@ function congeWaitHTML() {
   return `<section class="panel abs-card cg-wait"><h2 style="margin:0 0 4px">${dec ? `À valider · ${plural(L.length, 'demande', 'demandes')}` : `Demandes en attente de validation · ${L.length}`}</h2>
     <p class="hint" style="margin:0 0 10px">${dec ? 'Demandes faites par les superviseurs. Tant qu’elle n’est pas acceptée, le chatteur n’est pas compté en congé.' : 'Billy (ou la Direction) doit les accepter. Tant que ce n’est pas fait, le chatteur n’est pas compté en congé.'}</p>
     <div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Dates</th><th>Chatteur</th><th>${dec ? 'Décision' : 'Statut'}</th><th>Durée</th><th>Remarque</th></tr></thead><tbody>
-    ${L.map(r => { const ov = congeOverlap(r); return `<tr class="click" data-cgid="ch|${r.id}"><td style="white-space:nowrap"><strong>${esc(absDates(r))}</strong></td><td><strong>${esc(r.name)}</strong></td><td style="white-space:nowrap">${dec ? `<button type="button" class="btn primary small-btn" data-cgdec="ok|${r.id}">Accepter</button> <button type="button" class="btn ghost small-btn" data-cgdec="no|${r.id}">Refuser</button>` : congeStatusPill(r)}</td><td>${plural(congeDays(r), 'jour', 'jours')}</td>
+    ${L.map(r => { const ov = congeOverlap(r); return `<tr class="click" data-cgid="ch|${r.id}"><td style="white-space:nowrap"><strong>${esc(absDates(r))}</strong></td><td><strong>${esc(r.name)}</strong>${(t => t ? `<div class="muted" style="font-size:12px">Shift ${esc(t)}</div>` : '')(congeShiftTxt(r.name))}</td><td style="white-space:nowrap">${dec ? `<button type="button" class="btn primary small-btn" data-cgdec="ok|${r.id}">Accepter</button> <button type="button" class="btn ghost small-btn" data-cgdec="no|${r.id}">Refuser</button>` : congeStatusPill(r)}</td><td>${plural(congeDays(r), 'jour', 'jours')}</td>
       <td style="min-width:160px">${esc(r.note || '')}<div class="muted" style="font-size:12px">Demandé${r.by ? ` par ${esc(congeByName(r.by))}` : ''}${r.at ? ` le ${esc(fmtDayFr(isoOf(new Date(r.at))))}` : ''}</div>${ov.length ? `<div style="font-size:12px;color:var(--orange)">Aussi en congé ces jours-là : ${ov.map(x => esc(x.name) + (x.status === 'wait' ? ' (demande)' : '')).join(', ')}</div>` : ''}</td>
 </tr>`; }).join('')}
     </tbody></table></div></section>`;
 }
 const congeDays = r => Math.round((parseDate(r.to || r.from) - parseDate(r.from)) / 864e5) + 1;
+// Shift habituel d'un chatteur : la base chatters, sinon ce qu'on voit au planning (3 dernières semaines)
+function congeShiftTxt(name) {
+  const o = offEntryOf(name); let sh = o && Array.isArray(o.shifts) && o.shifts.length ? o.shifts : null;
+  if (!sh) { try { sh = usualShifts(coachShifts(name, planWeeksUpTo(glWeekNow(), 3))); } catch { sh = []; } }
+  return sh && sh.length ? [...sh].sort((a, b) => a - b).map(shiftLbl).join(' + ') : '';
+}
 const congeWho = r => r.sup ? ((supsMap()[r.sup] || {}).name || r.name || '?') : r.name;
 function congesHTML(kind) {
   const today = isoOf(new Date()), fk = kind === 'ch' ? 'cgf' : 'cgsf', f = planUI[fk] || 'next', edit = congeCanEdit(kind);
@@ -5894,9 +5915,9 @@ function congesHTML(kind) {
     <p class="hint" style="margin:0 0 10px">${hint}</p>
     <div class="sui-bar">${edit ? `<button class="btn primary" type="button" data-cgadd="${kind}">${kind === 'ch' && !congeCanDecide() ? '+ Demander un congé pour un chatteur' : '+ Ajouter un congé validé'}</button>` : ''}
       <div class="qrow">${[['next', 'En cours et à venir'], ['past', 'Passés'], ['all', 'Tous']].map(([k, l]) => `<button type="button" class="qpt ${f === k ? 'on' : ''}" data-cgf="${kind}|${k}" style="--tc:#34d399">${l}</button>`).join('')}</div></div>
-    ${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Dates</th><th>${kind === 'ch' ? 'Chatteur' : 'Superviseur'}</th><th>Durée</th><th>Remarque</th><th>${kind === 'ch' ? 'Décision' : 'Validé par'}</th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Dates</th><th>${kind === 'ch' ? 'Chatteur' : 'Superviseur'}</th>${kind === 'ch' ? '<th title="Son shift habituel (base chatters, sinon le planning)">Shift</th>' : ''}<th>Durée</th><th>Remarque</th><th>${kind === 'ch' ? 'Décision' : 'Validé par'}</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="${edit ? 'click' : ''} ${(r.to || r.from) < today || r.status === 'no' ? 'muted' : ''}" ${edit ? `data-cgid="${kind}|${r.id}"` : ''}><td style="white-space:nowrap"><strong>${esc(absDates(r))}</strong>${today >= r.from && today <= (r.to || r.from) ? ' <span class="pill Warning">en cours</span>' : ''}</td>
-        <td><strong>${esc(congeWho(r))}</strong></td><td>${plural(congeDays(r), 'jour', 'jours')}</td><td style="min-width:180px">${esc(r.note || '')}</td><td style="white-space:nowrap">${kind === 'ch' ? congeStatusPill(r) : `<span class="muted" style="font-size:12.5px">${esc(congeByName(r.by))}</span>`}</td></tr>`).join('')}
+        <td><strong>${esc(congeWho(r))}</strong></td>${kind === 'ch' ? `<td style="white-space:nowrap">${(t => t ? `<strong>${esc(t)}</strong>` : '<span class="muted">—</span>')(congeShiftTxt(r.name))}</td>` : ''}<td>${plural(congeDays(r), 'jour', 'jours')}</td><td style="min-width:180px">${esc(r.note || '')}</td><td style="white-space:nowrap">${kind === 'ch' ? congeStatusPill(r) : `<span class="muted" style="font-size:12.5px">${esc(congeByName(r.by))}</span>`}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty" style="padding:26px 10px"><div style="font-size:15px;color:var(--text);font-weight:600">${f === 'next' ? 'Aucun congé en cours ou à venir' : 'Aucun congé'}</div></div>`}
   </section>`;
 }
@@ -6053,7 +6074,7 @@ function offViewHTML() {
       <span class="muted" style="font-size:12.5px">${PLAN_DAYS.map((x, i) => `${x} ${perDay[i]}`).join(' · ')}</span>
       <input type="search" id="off-q" placeholder="Rechercher" style="margin-left:auto;max-width:220px" value="${esc(planUI.offq || '')}"></div>
       ${list.length ? `<div class="tbl-wrap" style="max-height:560px"><table><thead><tr><th>Chatter</th><th title="Le ou les shifts habituels du chatter">Shift</th>${PLAN_DAYS.map(x => `<th style="text-align:center">${x}</th>`).join('')}<th>Note</th><th></th></tr></thead><tbody>
-      ${list.filter(o => !planUI.offq || normName(o.name).includes(normName(planUI.offq))).map(o => `<tr><td><strong>${esc(o.name)}</strong>${!(o.days || []).length ? ' <span class="sub">pas de OFF</span>' : ''}</td>
+      ${list.filter(o => !planUI.offq || normName(o.name).includes(normName(planUI.offq))).map(o => `<tr><td><strong>${esc(o.name)}</strong>${(() => { const n = newDayOf(o.name); return n ? ` <span class="pc new" title="Arrivée le ${esc(fmtDateFr(chStart(o.name).date))}">nouveau · jour ${n}/${NEW_DAYS}</span>` : ''; })()}${!(o.days || []).length ? ' <span class="sub">pas de OFF</span>' : ''}</td>
         <td><div class="offsh${Array.isArray(o.shifts) && o.shifts.length ? '' : ' none'}">${[0, 1, 2, 3].map(sh => `<button type="button" class="${(o.shifts || []).includes(sh) ? 'on' : ''}" data-offs="${esc(o.k)}|${sh}" aria-pressed="${(o.shifts || []).includes(sh)}" aria-label="${esc(o.name)} sur le shift ${shiftLbl(sh)}">${shiftLbl(sh)}</button>`).join('')}</div></td>
         ${PLAN_DAYS.map((_, i) => `<td style="text-align:center"><input type="checkbox" data-offd="${esc(o.k)}|${i}" ${(o.days || []).includes(i) ? 'checked' : ''} aria-label="${esc(o.name)} OFF ${PLAN_DAYS_LONG[i]}"></td>`).join('')}
         <td><input type="text" data-offn="${esc(o.k)}" value="${esc(o.note || '')}" placeholder="—" style="min-width:180px"></td>
@@ -6303,7 +6324,7 @@ function editCell(wk, key) {
         <label class="check" title="Coupure de courant"><input type="checkbox" data-cut="${i}" ${e.c ? 'checked' : ''}> Coupure</label>
         <label class="check" title="Arrivé(e) en retard"><input type="checkbox" data-late="${i}" ${e.l ? 'checked' : ''}> Retard</label>
         <label class="check" title="Vient en renfort sur ce shift"><input type="checkbox" data-rf="${i}" ${e.rf ? 'checked' : ''}> Renfort</label>
-        <label class="check" title="Mis en couleur sur ses ${NEW_SHIFTS} premiers shifts travaillés"><input type="checkbox" data-new="${i}" ${isFlaggedNew(e.n) ? 'checked' : ''}> Nouveau</label>
+        <label class="check" title="Mis en vert ses ${NEW_DAYS} premiers jours, et au moins sur ses ${NEW_SHIFTS} premiers shifts"><input type="checkbox" data-new="${i}" ${isFlaggedNew(e.n) ? 'checked' : ''}> Nouveau</label>
         <button class="btn ghost" type="button" data-del="${i}" aria-label="Retirer ${esc(e.n)}" ${LK}>×</button>
         <input type="text" list="pl-names" data-rep="${i}" value="${esc(e.r || '')}" placeholder="${lock ? 'Remplaçant : choisi par le référent' : 'Remplaçant (facultatif)'}" ${LK}>
         </div>`).join('')}</div>` : '<p class="hint">Personne sur ce shift.</p>'}
@@ -8061,6 +8082,15 @@ function fxFirstSeen(k, name) {
   const bound = !!first && !!oldest[0] && first <= addDaysIso(oldest[0], 6);   // première trace dans la 1re semaine d'historique
   return {first, bound};
 }
+// Date d'arrivée sur la fiche : la fiche d'onboarding (date exacte), sinon la première trace sur le site
+function fxStartHTML(name, fs) {
+  const long = iso => parseDate(iso).toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});   // « jeudi 27 novembre 2026 »
+  const st = chStart(name);
+  if (st) return `<div class="fx-start">📅 Arrivée chez Redes le <strong>${esc(long(st.date))}</strong>${st.src === 'onb' ? ' (onboarding)' : ''}</div>`;
+  if (fs && fs.first && !fs.bound) return `<div class="fx-start">📅 Premier jour vu sur le site le <strong>${esc(long(fs.first))}</strong> <span>(pas de fiche d’onboarding)</span></div>`;
+  if (fs && fs.first) return `<div class="fx-start">📅 Déjà dans l’équipe au début de l’historique du site (${esc(fmtDateFr(fs.first))}) : date d’arrivée exacte inconnue</div>`;
+  return '';
+}
 // Tout ce qu'il faut pour une fiche (et pour la pastille de la liste)
 function fxData(k, name) {
   const X = fxIndex(), G = coachGlobal()[k], weak = glWeakByGlobal(glWeekNow())[k];
@@ -8090,7 +8120,7 @@ function fxData(k, name) {
   else if (main && (main.r.grade === 'D' || main.r.capped)) { st = 'a'; why = main.r.capped ? 'temps de réponse trop long' : `sous le palier 0 · ${main.r.pal.levier.title.toLowerCase()}`; }
   else if (trend > 5) why = 'en hausse ↗';
   else if (trend < -5) { st = 'a'; why = 'en baisse ↘'; }
-  return {k, name, pid, both, P, main, ca, un, unAvg, uk, lt, pen4, pens: pz.pen, pri: pz.pri, good: good.slice(0, 3), bad: bad.slice(0, 3), h, trend, st, why, G, weak, isNew: isFlaggedNew(name)};
+  return {k, name, pid, both, P, main, ca, un, unAvg, uk, lt, pen4, pens: pz.pen, pri: pz.pri, good: good.slice(0, 3), bad: bad.slice(0, 3), h, trend, st, why, G, weak, isNew: !!newDayOf(name) || (!chStart(name) && isFlaggedNew(name))};
 }
 // Forces et points à travailler tirés des chiffres de la période choisie
 // Golden Ratio (PPV proposés pour 100 messages) lu avec l'Unlock Ratio (OF : seuils du guide) ou la conversion (MYM : seuils de l'équipe)
@@ -8224,7 +8254,8 @@ function fxCardHTML(d, editable) {
     <div class="fx-top"><div class="fx-ava">${esc(fxInit(d.name))}</div>
       <div style="min-width:0"><div class="fx-nm">${esc(d.name)}</div>
         <div class="fx-sub">${d.both.length > 1 ? `<span class="fx-pill" style="--pc:${SUP_PF.MYM.color}">MYM</span><span class="fx-pill" style="--pc:${SUP_PF.OF.color}">OF</span>` : `<span class="fx-pill">${d.pid === 'of' ? 'OF' : 'MYM'}</span>`}${first ? `Chez Redes ${fxSeniority(first, fs.bound)}` : 'Pas encore au planning'}${sup ? ` · suivi par ${esc(sup.name)}` : ''}</div>
-        ${d.weak ? `<div class="fx-weak">Maillon faible cette semaine${wsup ? ` · avec ${esc(wsup.name)}` : frActive()[d.k] ? ` · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')} (sub français)` : ''}</div>` : frActive()[d.k] ? `<div class="fx-weak new">Suivi français · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')}</div>` : d.isNew ? '<div class="fx-weak new">Nouveau chatter</div>' : ''}</div>
+        ${fxStartHTML(d.name, fs)}
+        ${d.weak ? `<div class="fx-weak">Maillon faible cette semaine${wsup ? ` · avec ${esc(wsup.name)}` : frActive()[d.k] ? ` · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')} (sub français)` : ''}</div>` : frActive()[d.k] ? `<div class="fx-weak new">Suivi français · avec ${esc((frList().find(f => f.id === frActive()[d.k].sup) || {}).name || '')}</div>` : d.isNew ? `<div class="fx-weak new">Nouveau chatter${newDayOf(d.name) ? ` · jour ${newDayOf(d.name)} sur ${NEW_DAYS}` : ''}</div>` : ''}</div>
       <div class="fx-grade" title="${M ? esc(gradeTitle(M.r)) : ''}">${M ? `<b class="g${M.r.grade}"${M.r.grade === 'N' ? ' style="font-size:17px"' : ''}>${esc(gradeTxt(M.r.grade))}</b><span>${M.r.grade === 'N' ? `${RCA.PAL_NEW_DAYS} premiers jours` : esc(GRADE_INFO[M.r.grade][0])} · ${M.rank}e / ${M.of}</span>` : '<b class="muted">—</b><span>pas sur cette période</span>'}</div></div>
     ${fxPlanHTML(d)}
     ${ranges.length ? `<div class="fx-per">${ranges.map(x => `<button type="button" class="${x === rg ? 'on' : ''}" data-fper="${x.id}">${esc(x.label)}</button>`).join('')}</div>` : ''}
