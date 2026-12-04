@@ -9122,6 +9122,22 @@ function cpDecListHTML(wk) {
     for (const [sid, S] of Object.entries(W.sups || {})) { const s = sups.find(x => x.id === sid) || {id: sid, name: sid.replace(/^sup-/, ''), color: '#888'}; for (const it of S.items || []) add(it, s, false); }
     for (const [fid, F] of Object.entries(cpFrWeek(w))) { const f = frs.find(x => x.id === fid) || {id: fid, name: fid.replace(/^fr-/, '')}; for (const it of F.items || []) add(it, {...f, color: FR_COLOR}, true); }
   }
+  // Ancien suivi (avant le planning des sups) : verdicts de fin de semaine donnés sur la liste des maillons faibles
+  const have = new Set(rows.map(r => r.w + '|' + r.it.k));
+  for (const [w, OW] of Object.entries(coachState.weeks || {})) {
+    if (w > wk) continue;
+    for (const [k, it] of Object.entries(OW.items || {})) {
+      const v = it.verdict; if (!v || !CP_DEC[v.v] || have.has(w + '|' + k)) continue; have.add(w + '|' + k);
+      const fr = /^fr-/.test(it.sup || ''), base = fr ? frs.find(x => x.id === it.sup) : sups.find(x => x.id === it.sup);
+      const who = base ? {...base, color: fr ? FR_COLOR : base.color} : {id: it.sup || '', name: it.sup ? it.sup.replace(/^(sup|fr)-/, '') : 'Sans superviseur', color: fr ? FR_COLOR : '#888'};
+      rows.push({w, it: {k, name: it.plan || it.name || k, pid: it.pid, type: 'weak'}, who, fr, old: true,
+        dec: {v: v.v, by: v.by, at: v.at, txt: (v.reasons || []).join(' · ') + (it.decision && it.decision.d ? `${(v.reasons || []).length ? ' · ' : ''}Direction : ${it.decision.d}` : '')}});
+    }
+  }
+  rows.sort((a, b) => b.w.localeCompare(a.w));
+  coachLoadNotes();
+  const wkNotes = r => coachNotes.list.filter(n => n.chatter_key === r.it.k && (n.week === r.w || (!n.week && String(n.created_at).slice(0, 10) >= r.w && String(n.created_at).slice(0, 10) <= addDaysIso(r.w, 6))));
+  wks.splice(0, wks.length, ...new Set([...wks, ...rows.map(r => r.w)])); wks.sort().reverse();
   const fw = coachUI.dlWk ?? '', fv = coachUI.dlV || '', fs = coachUI.dlSup || '';
   const list = rows.filter(r => (!fw || r.w === fw) && (!fs || r.who.id === fs) && (!fv || (fv === 'none' ? !r.dec : r.dec && r.dec.v === fv)));
   const cnt = v => rows.filter(r => (!fw || r.w === fw) && (!fs || r.who.id === fs) && (v === 'none' ? !r.dec : r.dec && r.dec.v === v)).length;
@@ -9139,10 +9155,10 @@ function cpDecListHTML(wk) {
       <td><strong>${esc(r.it.name)}</strong>${r.it.pid ? ` <span class="pill" style="font-size:11px">${r.it.pid === 'of' ? 'OF' : 'MYM'}</span>` : ''}${r.it.type === 'weak' ? ' <span class="rtag hot">maillon faible</span>' : ''}</td>
       <td><span class="g-dot" style="background:${r.who.color};display:inline-block;margin-right:6px"></span>${esc(r.who.name)}${r.fr ? ' <small class="muted">sub français</small>' : ''}</td>
       <td style="white-space:nowrap">${x ? `<span class="pill ${x.cls}">${esc(x.l)}</span>${r.dec.by ? `<br><small class="muted">par ${esc(r.dec.by)}${r.dec.at ? ` · ${esc(fmtDayFr(String(r.dec.at).slice(0, 10)))}` : ''}</small>` : ''}` : `<span class="muted">${ended(r.w) ? '<strong class="sc-lo">manquante</strong>' : 'pas encore'}</span>`}</td>
-      <td style="min-width:220px">${r.dec && r.dec.txt ? esc(r.dec.txt) : '<span class="muted">—</span>'}</td>
+      <td style="min-width:220px">${(() => { const ns = wkNotes(r), last = ns[0]; return `${r.dec && r.dec.txt ? esc(r.dec.txt) : last ? `<span class="muted">Dernière note :</span> ${esc(String(last.body || '').slice(0, 220))}${String(last.body || '').length > 220 ? '…' : ''}` : '<span class="muted">—</span>'}${ns.length ? `<br><small class="muted">${ns.length} note${ns.length > 1 ? 's' : ''} cette semaine</small>` : ''}`; })()}</td>
       <td>${cur ? cpStatsHTML(cur) : '<span class="muted">—</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Aucune décision pour ce filtre.</td></tr>'}
     </tbody></table></div>
-    <p class="hint" style="margin:10px 0 0">${Object.values(CP_DEC).map(x => `<strong>${esc(x.l)}</strong> : ${esc(x.d)}`).join('<br>')}<br>« Manquante » : la semaine est finie et le superviseur n’a pas encore donné sa décision.</p>
+    <p class="hint" style="margin:10px 0 0">${Object.values(CP_DEC).map(x => `<strong>${esc(x.l)}</strong> : ${esc(x.d)}`).join('<br>')}<br>« Manquante » : la semaine est finie et le superviseur n’a pas encore donné sa décision.<br>Semaines avant le 30 novembre : verdicts de l’ancien suivi des maillons faibles (sans texte : la raison est dans les notes du superviseur).</p>
   </section>
   <p class="hint" style="text-align:center;font-size:12px;margin:0">🔒 Visible uniquement par le propriétaire, Clément, Mika et Billy. Les superviseurs ne voient pas cette vue.</p>`;
 }
