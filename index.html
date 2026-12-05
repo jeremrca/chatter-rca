@@ -8834,8 +8834,30 @@ function cpFrFill(wk, W, pool, H) {
 }
 // Chatteurs actifs d'un coach un jour donné (après un arrêt en cours de semaine)
 const cpItemsOn = (S, date) => (S.items || []).filter(it => (!it.from || it.from <= date) && (!it.to || date < it.to));
+// Nouveaux chatteurs à coacher en priorité : arrivés depuis moins de 14 jours (fiche d'onboarding du planning)
+const CP_NEW_WIN = 14; const CP_NEW_ROT = '2026-12-06'; // rotation des nouveaux à partir de ce jour
+function cpNewList(date) { const R = nameResolver(); return onbList().filter(o => o.date && o.date <= date && o.date >= addDaysIso(date, -(CP_NEW_WIN - 1))).map(o => ({...o, k: R.key(o.name)})).filter(o => o.k); }
+// Calculs de la journée gardés le temps d'un affichage (vidés au tour suivant)
+const cpMemo = new Map(); let cpMemoT = 0;
+function cpMemoGet(key, fn) { if (!cpMemoT) cpMemoT = setTimeout(() => { cpMemo.clear(); cpMemoT = 0; }, 0); if (!cpMemo.has(key)) cpMemo.set(key, fn()); return cpMemo.get(key); }
+// np : sans la semaine passée (pour ne calculer qu'une semaine en arrière)
+function cpDay(wk, d, np) { return cpMemoGet(wk + '|' + d + (np ? '|np' : ''), () => cpDayCalc(wk, d, np)); }
+// Passages de coaching des nouveaux avant le jour d (semaine passée incluse) : 4e heure des sups + heures choisies par les subs français
+function cpNewTally(wk, d, np) {
+  return cpMemoGet('tally|' + wk + '|' + d + (np ? '|np' : ''), () => {
+    const T = new Map(), add = (k, date) => { if (!k) return; const t = T.get(k) || {n: 0, last: ''}; t.n++; if (date > t.last) t.last = date; T.set(k, t); };
+    const days = [];
+    const prev = addDaysIso(wk, -7); if (!np && (cpWeek(prev) || ((cpState().frp || {})[prev]))) for (let j = 0; j < 7; j++) days.push([prev, j]);
+    for (let j = 0; j < d; j++) days.push([wk, j]);
+    for (const [w, j] of days) { const date = addDaysIso(w, j);
+      if (cpWeek(w)) for (const o of Object.values(cpDay(w, j, np || w !== wk))) for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) add(b.fourth.k, date);
+      const seen = new Set(); for (const P of Object.values(((cpState().frp || {})[w]) || {})) for (const [key, l] of Object.entries((P && P.slots) || {})) if (+key.split('|')[0] === j) for (const c of l || []) if (c && c.k && !seen.has(c.k)) { seen.add(c.k); add(c.k, date); }
+    }
+    return T;
+  });
+}
 // Journée d'un coach : chatteurs prévus, remplacements du jour, 4e heure
-function cpDay(wk, d) {
+function cpDayCalc(wk, d, np) {
   const W = cpWeek(wk); if (!W) return {};
   const R = nameResolver(), date = addDaysIso(wk, d), out = {}, taken = new Set();
   const allWeek = new Set([...Object.values(W.sups || {}), ...Object.values(cpFrWeek(wk))].flatMap(S => (S.items || []).map(it => it.k)));
@@ -8865,20 +8887,33 @@ function cpDay(wk, d) {
     }
     out[s.id] = {role, blocks: bl};
   }
-  // 4e heure d'un bloc de 4 h : un nouveau (onboarding de moins de 7 jours) sur le créneau, sinon 2e passage sur le maillon faible
-  const news = onbList().filter(o => o.date && o.date <= date && o.date >= addDaysIso(date, -6));
+  // 4e heure d'un bloc de 4 h : un nouveau sur le créneau, sinon 2e passage sur le maillon faible.
+  // Nouveaux = arrivés depuis moins de 14 jours (ceux de la semaine passée restent prioritaires la semaine suivante).
+  // Rotation : le nouveau le moins coaché d'abord (semaine passée + jours précédents, sups et subs français), pas deux jours de suite
+  // s'il y en a un autre à voir, puis le plus ancien arrivé. S'il y a trop de nouveaux, chacun passe ainsi un jour sur deux.
+  const T = cpNewTally(wk, d, np), news = cpNewList(date);
   for (const s of sups) for (const o of out[s.id].blocks) {
     if (o.b.to - o.b.from < 4) continue;
-    const sh = o.b.shift, pf = W.sups[s.id].pf;
-    const n = news.find(x => { const k = R.key(x.name); return k && !taken.has(k) && (!pf || x.pf === pf) && ((o.rd.get(k) && o.rd.get(k).present.has(sh)) || (x.shifts || []).map(Number).includes(sh)); });
-    if (n) { taken.add(R.key(n.name)); o.fourth = {k: R.key(n.name), name: n.name, newc: true, since: n.date}; }
+    const sh = o.b.shift, pf = W.sups[s.id].pf, yday = addDaysIso(date, -1);
+    if (date < CP_NEW_ROT) { // jours passés : règle d'avant le 06/12/2026 (affichage inchangé)
+      const n0 = onbList().filter(x => x.date && x.date <= date && x.date >= addDaysIso(date, -6)).find(x => { const k = R.key(x.name); return k && !taken.has(k) && (!pf || x.pf === pf) && ((o.rd.get(k) && o.rd.get(k).present.has(sh)) || (x.shifts || []).map(Number).includes(sh)); });
+      if (n0) { taken.add(R.key(n0.name)); o.fourth = {k: R.key(n0.name), name: n0.name, newc: true, since: n0.date}; }
+      else { const w = o.rows.find(r => r.type === 'weak' && !r.missing); o.fourth = w ? {...w, second: true} : null; }
+      continue;
+    }
+    const n = news.filter(x => { const k = x.k, y = o.rd.get(k); if (!k || taken.has(k)) return false;
+        if (y) return y.present.has(sh) && (!pf || y.pf.has(pf));
+        return (!pf || x.pf === pf) && (x.shifts || []).map(Number).includes(sh); })
+      .map(x => ({x, t: T.get(x.k) || {n: 0, last: ''}}))
+      .sort((a, b) => a.t.n - b.t.n || (a.t.last === yday) - (b.t.last === yday) || String(a.x.date).localeCompare(String(b.x.date)))[0];
+    if (n) { taken.add(n.x.k); o.fourth = {k: n.x.k, name: n.x.name, newc: true, since: n.x.date, nth: n.t.n + 1}; }
     else { const w = o.rows.find(r => r.type === 'weak' && !r.missing); o.fourth = w ? {...w, second: true} : null; }
   }
   return out;
 }
 const cpSupName = id => (supList().find(s => s.id === id) || {}).name || id;
 // Une ligne chatteur (cliquable → fiche)
-const cpChatHTML = (r, wk) => r ? `<button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong>${r.type ? `<span class="rtag ${r.type === 'weak' ? 'hot' : 'newc'}">${r.type === 'weak' ? 'maillon faible' : 'haut de tableau'}</span>` : ''}${r.newc ? '<span class="rtag newc">nouveau</span>' : ''}${r.second ? '<span class="rtag">2e passage</span>' : ''}${(cpWeek(wk)?.dec || {})[r.k] ? ` <span class="vbadge ${CP_DEC[cpWeek(wk).dec[r.k].v]?.cls || ''}">${esc(CP_DEC[cpWeek(wk).dec[r.k].v]?.l || '')}</span>` : ''}</button>${r.filled ? '<div class="sub">place libre : choisi pour la journée</div>' : ''}${r.repl ? `<div class="sub">remplace <strong>${esc(r.repl.name)}</strong> aujourd’hui (${esc(r.replWhy)})</div>` : r.missing ? `<div class="sub sc-lo">${esc(r.missing)} · aucun remplaçant libre sur ce créneau</div>` : ''}${r.perf || !r.newc ? cpStatsHTML(r.perf || cpPerf(r.k)) : ''}` : '<span class="muted">—</span>';
+const cpChatHTML = (r, wk) => r ? `<button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong>${r.type ? `<span class="rtag ${r.type === 'weak' ? 'hot' : 'newc'}">${r.type === 'weak' ? 'maillon faible' : 'haut de tableau'}</span>` : ''}${r.newc ? `<span class="rtag newc">nouveau${r.nth ? ` · ${r.nth === 1 ? '1er' : r.nth + 'e'} coaching` : ''}</span>` : ''}${r.second ? '<span class="rtag">2e passage</span>' : ''}${(cpWeek(wk)?.dec || {})[r.k] ? ` <span class="vbadge ${CP_DEC[cpWeek(wk).dec[r.k].v]?.cls || ''}">${esc(CP_DEC[cpWeek(wk).dec[r.k].v]?.l || '')}</span>` : ''}</button>${r.filled ? '<div class="sub">place libre : choisi pour la journée</div>' : ''}${r.repl ? `<div class="sub">remplace <strong>${esc(r.repl.name)}</strong> aujourd’hui (${esc(r.replWhy)})</div>` : r.missing ? `<div class="sub sc-lo">${esc(r.missing)} · aucun remplaçant libre sur ce créneau</div>` : ''}${r.perf || !r.newc ? cpStatsHTML(r.perf || cpPerf(r.k)) : ''}` : '<span class="muted">—</span>';
 // Planning d'un sup, heure par heure, pour un jour
 function cpSupDayHTML(wk, s, d) {
   const date = addDaysIso(wk, d), day = cpDay(wk, d), o = day[s.id] || {role: cpRole(s, d, date), blocks: []}, role = o.role;
@@ -9013,6 +9048,9 @@ function cpFrOptions(wk, f, d, h) {
   const legacy = new Set(((((W && W.fr) || {})[f.id] || {}).items || []).map(it => it.k));
   const mineWeek = new Set(cpFrSlotItems(wk, f.id).map(it => it.k));
   const cur = ((cpFrp(wk, f.id) || {}).slots || {})[`${d}|${h}`] || [];
+  // Nouveaux (arrivés depuis moins de 14 jours) : mis en avant, le moins coaché d'abord
+  const newMap = new Map(cpNewList(date).map(o => [o.k, o])), T = cpNewTally(wk, d), fourthBy = new Map();
+  if (W) for (const [sid, o] of Object.entries(cpDay(wk, d))) for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) fourthBy.set(b.fourth.k, cpSupName(sid));
   const trend = k => { for (const pid of ['mym', 'of']) { const sr = (X.hist[pid].get(k) || []).filter(x => x.u != null); if (sr.length >= 2) return sr[sr.length - 1].u - sr[sr.length - 2].u; } return null; };
   return [...rd.values()].filter(x => x.shifts.has(at.sh)).map(x => {
     const p = pool.get(x.k) || {}, perf = p.perf || cpPerf(x.k), tr = trend(x.k), here = x.present.has(at.sh);
@@ -9021,20 +9059,23 @@ function cpFrOptions(wk, f, d, h) {
     const block = p.block && !/semaine dernière|nouveau/.test(p.block) ? p.block : '';
     const adv = !taken && here && !block && !!perf && ['B', 'C'].includes(perf.grade) && ((tr != null && tr >= 1) || (p.wait ?? 99) >= 4 || legacy.has(x.k) || mineWeek.has(x.k));
     const why = [tr == null ? '' : Math.abs(tr) < 0.5 ? 'unlock stable depuis l’import précédent' : `unlock ${tr > 0 ? '+' : '−'}${nf(Math.abs(tr), 0, 1)} pts depuis l’import précédent`, cpWhy(H, x.k, wk), mineWeek.has(x.k) ? 'déjà dans votre semaine' : legacy.has(x.k) ? 'dans votre liste du lundi' : ''].filter(Boolean).join(' · ');
-    return {k: x.k, name: x.name.replace(/\s+(mym|of)$/i, '').trim() || x.name, perf, tr, here, mine, taken, block, adv, why, pid: [...x.pf][0] || '', type: p.type || null, chosen: cur.some(c => c.k === x.k), mineWeek: mineWeek.has(x.k)};
-  }).sort((a, b) => b.chosen - a.chosen || b.adv - a.adv || b.mineWeek - a.mineWeek || (b.adv ? (b.tr ?? 0) - (a.tr ?? 0) : 0) || !!a.taken - !!b.taken || b.here - a.here || !!b.perf - !!a.perf || b.mine - a.mine || GRADE_ORDER.indexOf(a.perf ? a.perf.grade : 'Z') - GRADE_ORDER.indexOf(b.perf ? b.perf.grade : 'Z') || a.name.localeCompare(b.name, 'fr'));
+    const nw = newMap.get(x.k), nn = nw ? (T.get(x.k) || {n: 0}).n : 0;
+    const newc = !!nw && !taken && here;
+    const newWhy = nw ? `nouveau · arrivé le ${fmtDateFr(nw.date)} · ${nn ? `coaché ${nn} fois` : 'jamais coaché'}${fourthBy.has(x.k) ? ` · 4e heure avec ${fourthBy.get(x.k)} ce jour-là` : ''}` : '';
+    return {k: x.k, name: x.name.replace(/\s+(mym|of)$/i, '').trim() || x.name, perf, tr, here, mine, taken, block, adv, why: nw ? newWhy : why, newc, nn, pid: [...x.pf][0] || '', type: p.type || null, chosen: cur.some(c => c.k === x.k), mineWeek: mineWeek.has(x.k)};
+  }).sort((a, b) => b.chosen - a.chosen || b.newc - a.newc || (a.newc && b.newc ? a.nn - b.nn : 0) || b.adv - a.adv || b.mineWeek - a.mineWeek || (b.adv ? (b.tr ?? 0) - (a.tr ?? 0) : 0) || !!a.taken - !!b.taken || b.here - a.here || !!b.perf - !!a.perf || b.mine - a.mine || GRADE_ORDER.indexOf(a.perf ? a.perf.grade : 'Z') - GRADE_ORDER.indexOf(b.perf ? b.perf.grade : 'Z') || a.name.localeCompare(b.name, 'fr'));
 }
 function cpFrPick(wk, fid, d, h, done) {
   const f = frList().find(x => x.id === fid); if (!f || !cpFrCan(f)) return;
   const at = cpFrPlanAt(wk, d, h), opts = cpFrOptions(wk, f, d, h); let all = false;
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  const opt = o => `<button type="button" class="cpfr-opt ${o.adv ? 'adv' : ''} ${o.chosen ? 'on' : ''} ${o.taken || !o.here ? 'off' : ''}" data-k="${esc(o.k)}" ${o.taken ? 'disabled' : ''}>
-      <span class="cpfr-on">${o.chosen ? '✓' : ''}</span><span style="min-width:0"><strong>${esc(o.name)}</strong>${o.adv ? ' <span class="rtag newc">conseillé</span>' : ''}${o.pid ? ' ' + platBadge(o.pid === 'of' ? 'OF' : 'MYM') : ''}${!o.mine ? ' <span class="sub">autre modèle</span>' : ''}
+  const opt = o => `<button type="button" class="cpfr-opt ${o.adv || o.newc ? 'adv' : ''} ${o.chosen ? 'on' : ''} ${o.taken || !o.here ? 'off' : ''}" data-k="${esc(o.k)}" ${o.taken ? 'disabled' : ''}>
+      <span class="cpfr-on">${o.chosen ? '✓' : ''}</span><span style="min-width:0"><strong>${esc(o.name)}</strong>${o.newc ? ' <span class="rtag newc">nouveau · à coacher</span>' : o.adv ? ' <span class="rtag newc">conseillé</span>' : ''}${o.pid ? ' ' + platBadge(o.pid === 'of' ? 'OF' : 'MYM') : ''}${!o.mine ? ' <span class="sub">autre modèle</span>' : ''}
       <div class="sub">${o.taken ? esc(o.taken) : !o.here ? 'absent ou remplacé à cette heure' : o.block ? esc(o.block) : esc(o.why)}</div>${cpStatsHTML(o.perf)}</span></button>`;
-  const listHTML = () => { const L = opts.filter(o => all || o.mine || o.chosen), na = L.filter(o => o.adv).length;
+  const listHTML = () => { const L = opts.filter(o => all || o.mine || o.chosen), na = L.filter(o => o.adv || o.newc).length;
     return L.length ? `${na ? '' : '<p class="hint" style="margin:0 0 6px">Aucun chatteur conseillé à cette heure-là.</p>'}${L.map(opt).join('')}` : `<p class="hint">Aucun chatteur ${all ? '' : 'de vos modèles '}en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} ce jour-là${all ? '' : ' : cochez « autres modèles »'}.</p>`; };
   bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:${FR_COLOR};max-width:640px"><h3><span class="sdot"></span>Coaching ${fmtH(h)} - ${fmtH(h + 1)} · ${h >= 24 ? `nuit du ${esc(CP_DAYS[d].toLowerCase())} au ${esc(CP_DAYS[(d + 1) % 7].toLowerCase())}` : `${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}`}</h3>
-    <p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là. <strong style="color:${FR_COLOR}">En couleur, ceux que je conseille</strong> : pas coachés par un sup cette semaine, lettre B ou C (de la marge pour progresser), unlock en hausse ou pas coachés depuis longtemps. Deux chatteurs au plus par heure.</p>
+    <p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là. <strong style="color:${FR_COLOR}">En premier, les nouveaux chatteurs</strong> (arrivés depuis moins de 14 jours, le moins coaché d’abord) : à prioriser. <strong style="color:${FR_COLOR}">Ensuite, en couleur, ceux que je conseille</strong> : pas coachés par un sup cette semaine, lettre B ou C (de la marge pour progresser), unlock en hausse ou pas coachés depuis longtemps. Deux chatteurs au plus par heure.</p>
     <label class="check" style="margin:0 0 8px"><input type="checkbox" id="cpfr-all"> Voir aussi les chatteurs des autres modèles</label>
     <div class="cpfr-list">${listHTML()}</div>
     <div class="acts"><button class="btn primary" data-a="0" type="button">Fermer</button></div></div>`;
@@ -9296,6 +9337,7 @@ function bindCoachMode(main) {
   main.querySelector('#k-as-off')?.addEventListener('click', () => set(''));
 }
 function renderCoaching(main) {
+  cpMemo.clear();
   const wk = coachUI.week ||= mondayOf(isoOf(new Date()));
   if (Sync.canDirect() && glCanSync() && wk === glWeekNow() && coachUI.giveBackWk !== wk) { coachUI.giveBackWk = wk; const n = frGiveBack(wk); if (n) { saveCoach(); setTimeout(() => toast(`${plural(n, 'maillon faible rendu', 'maillons faibles rendus')} à son superviseur : chacun garde au moins ${frWeakMin()} maillons faibles.`), 300); } }
   const W = coachState.weeks[wk];
@@ -9527,6 +9569,7 @@ function verdictBadge(v) { const V = VERDICTS[v && v.v]; return V ? `<span class
 
 // Vue superviseur : ses chatters, notes rapides, verdict de fin de semaine
 function coachSupView(wk) {
+  cpMemo.clear();
   const me = mySup(), W = coachState.weeks[wk];
   if (!me) return `<div class="panel empty"><h2 style="font-size:18px">Votre compte n'est pas encore relié à un superviseur</h2><p class="hint" style="margin:6px auto 0;max-width:460px">Demandez à un administrateur d'indiquer votre e-mail dans Planning → Planning superviseurs, colonne « Compte ».</p></div>`;
   if (!W || W.status !== 'validated') return `<div class="panel empty"><h2 style="font-size:18px">La liste de la ${esc(planWeekLabel(wk))} n'est pas encore prête</h2><p class="hint" style="margin:6px 0 0">Elle apparaîtra ici dès que la Direction l'aura validée.</p></div>`;
