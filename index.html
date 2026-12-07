@@ -8862,7 +8862,8 @@ function cpFrFill(wk, W, pool, H) {
 // Chatteurs actifs d'un coach un jour donné (après un arrêt en cours de semaine)
 const cpItemsOn = (S, date) => (S.items || []).filter(it => (!it.from || it.from <= date) && (!it.to || date < it.to));
 // Nouveaux chatteurs à coacher en priorité : arrivés depuis moins de 14 jours (fiche d'onboarding du planning)
-const CP_NEW_WIN = 14; const CP_NEW_ROT = '2026-12-06'; // rotation des nouveaux à partir de ce jour
+const CP_NEW_WIN = 14; const CP_EXTRA_FROM = '2026-12-07'; // heures bonus à partir de ce jour
+const CP_NEW_ROT = '2026-12-06'; // rotation des nouveaux à partir de ce jour
 function cpNewList(date) { const R = nameResolver(); return onbList().filter(o => o.date && o.date <= date && o.date >= addDaysIso(date, -(CP_NEW_WIN - 1))).map(o => ({...o, k: R.key(o.name)})).filter(o => o.k); }
 // Calculs de la journée gardés le temps d'un affichage (vidés au tour suivant)
 const cpMemo = new Map(); let cpMemoT = 0;
@@ -8877,7 +8878,7 @@ function cpNewTally(wk, d, np) {
     const prev = addDaysIso(wk, -7); if (!np && (cpWeek(prev) || ((cpState().frp || {})[prev]))) for (let j = 0; j < 7; j++) days.push([prev, j]);
     for (let j = 0; j < d; j++) days.push([wk, j]);
     for (const [w, j] of days) { const date = addDaysIso(w, j);
-      if (cpWeek(w)) for (const o of Object.values(cpDay(w, j, np || w !== wk))) for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) add(b.fourth.k, date);
+      if (cpWeek(w)) for (const o of Object.values(cpDay(w, j, np || w !== wk))) { for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) add(b.fourth.k, date); for (const x of Object.values(o.extra || {})) if (x.newc) add(x.k, date); }
       const seen = new Set(); for (const P of Object.values(((cpState().frp || {})[w]) || {})) for (const [key, l] of Object.entries((P && P.slots) || {})) if (+key.split('|')[0] === j) for (const c of l || []) if (c && c.k && !seen.has(c.k)) { seen.add(c.k); add(c.k, date); }
     }
     return T;
@@ -8936,6 +8937,31 @@ function cpDayCalc(wk, d, np) {
     if (n) { taken.add(n.x.k); o.fourth = {k: n.x.k, name: n.x.name, newc: true, since: n.x.date, nth: n.t.n + 1}; }
     else { const w = o.rows.find(r => r.type === 'weak' && !r.missing); o.fourth = w ? {...w, second: true} : null; }
   }
+  // Heures bonus : chaque heure libre d'un sup (hors dispatch, surveillance et blocs, souvent 1 h avant ou après un bloc)
+  // = un chatteur de plus en shift à cette heure-là : un nouveau d'abord (le moins coaché), sinon un maillon faible pas encore suivi
+  // cette semaine (le plus longtemps sans coaching), sinon un chatteur pas coaché depuis longtemps.
+  if (date >= CP_EXTRA_FROM) {
+    const H = cpMemoGet('hist|' + wk, () => cpHistory(wk)), newK = new Map(news.map(x => [x.k, x]));
+    for (const s of sups) { const o = out[s.id], role = o.role; o.extra = {};
+      if (role.off || !role.sh || (role.surv.length && !(role.blocks || []).length)) continue;
+      const pf = W.sups[s.id].pf;
+      for (let h = Math.floor(role.sh.start); h < Math.ceil(role.sh.end); h++) {
+        const hh = ((h % 24) + 24) % 24; if (h < 4) continue;
+        if (CP_DISPATCH.includes(hh) || role.surv.some(x => h >= x.from && h < x.to) || (role.blocks || []).some(x => h >= x.from && h < x.to)) continue;
+        const at = h >= 28 ? {dd: Math.min(6, d + 1), sh: 0} : {dd: d, sh: cpFrShiftOf(h)}, rd = ros(at.dd);
+        const free = [...rd.values()].filter(y => y.present.has(at.sh) && !taken.has(y.k) && (!pf || y.pf.has(pf)));
+        let pick = free.filter(y => newK.has(y.k)).map(y => ({y, t: T.get(y.k) || {n: 0, last: ''}})).sort((x, z) => x.t.n - z.t.n || String(newK.get(x.y.k).date).localeCompare(String(newK.get(z.y.k).date)))[0];
+        let r = null;
+        if (pick) r = {k: pick.y.k, name: pick.y.name, newc: true, since: newK.get(pick.y.k).date, nth: pick.t.n + 1, why: 'nouveau à coacher'};
+        else {
+          const z = free.filter(y => !allWeek.has(y.k)).map(y => ({y, perf: cpPerf(y.k), wait: cpWaitWeeks(H, y.k, wk)})).filter(x => x.perf && x.perf.grade !== 'N' && !(x.perf.ppv != null && x.perf.ppv < 20))
+            .sort((x, w) => ['D', 'E'].includes(w.perf.grade) - ['D', 'E'].includes(x.perf.grade) || w.wait - x.wait || x.perf.note - w.perf.note)[0];
+          if (z) r = {k: z.y.k, name: z.y.name, type: ['D', 'E'].includes(z.perf.grade) ? 'weak' : 'top', perf: z.perf, why: ['D', 'E'].includes(z.perf.grade) ? 'maillon faible pas encore suivi cette semaine' : cpWhy(H, z.y.k, wk)};
+        }
+        if (r) { taken.add(r.k); o.extra[h] = {...r, bonus: true, sh: at.sh}; }
+      }
+    }
+  }
   return out;
 }
 const cpSupName = id => (supList().find(s => s.id === id) || {}).name || id;
@@ -8954,6 +8980,7 @@ function cpSupDayHTML(wk, s, d) {
     else if (sv) { what = `<b>Surveillance ${sv.pf === 'OF' ? 'OnlyFans' : 'MYM'}</b><div class="sub">Unread, coupures, absences, questions Discord (customs, cams), remplacements.</div>`; cls = 'cp-sv'; }
     else if (inB) { const i = h - b.from, r = i < 3 ? ob.rows[i] : ob.fourth; what = `<b>Coaching${i === 3 ? ' · 4e heure' : ''}</b><div>${i < 3 ? cpChatHTML(r, wk) : r ? cpChatHTML(r, wk) : '<span class="muted">Libre : aucun nouveau ni maillon faible ce jour-là</span>'}</div>`; cls = 'cp-co'; }
     else if (role.surv.length && !(role.blocks || []).length) { what = `<b>Surveillance ${role.surv[0].pf === 'OF' ? 'OnlyFans' : 'MYM'}</b><div class="sub">Unread, coupures, absences, questions Discord (customs, cams), remplacements.</div>`; cls = 'cp-sv'; }
+    else if (o.extra && o.extra[h]) { const x = o.extra[h]; what = `<b>Coaching · heure bonus</b> <span class="sub">· shift ${esc(PLAN_SHIFTS[x.sh].replace(/ /g, ''))} · ${esc(x.why)}</span><div>${cpChatHTML(x, wk)}</div>`; cls = 'cp-co'; }
     else { what = '<b>Coaching · notes et 2e passages</b><div class="sub">Écrire ses notes de coaching, revoir un chatteur de la journée.</div>'; cls = 'cp-co'; }
     rows.push(`<tr class="${cls} ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td><td>${what}</td></tr>`);
   }
@@ -9079,7 +9106,7 @@ function cpFrOptions(wk, f, d, h) {
   const cur = ((cpFrp(wk, f.id) || {}).slots || {})[`${d}|${h}`] || [];
   // Nouveaux (arrivés depuis moins de 14 jours) : mis en avant, le moins coaché d'abord
   const newMap = new Map(cpNewList(date).map(o => [o.k, o])), T = cpNewTally(wk, d), fourthBy = new Map();
-  if (W) for (const [sid, o] of Object.entries(cpDay(wk, d))) for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) fourthBy.set(b.fourth.k, cpSupName(sid));
+  if (W) for (const [sid, o] of Object.entries(cpDay(wk, d))) { for (const b of o.blocks || []) if (b.fourth && b.fourth.newc) fourthBy.set(b.fourth.k, cpSupName(sid)); for (const x of Object.values(o.extra || {})) if (x.newc) fourthBy.set(x.k, cpSupName(sid)); }
   const trend = k => { for (const pid of ['mym', 'of']) { const sr = (X.hist[pid].get(k) || []).filter(x => x.u != null); if (sr.length >= 2) return sr[sr.length - 1].u - sr[sr.length - 2].u; } return null; };
   return [...rd.values()].filter(x => x.shifts.has(at.sh)).map(x => {
     const p = pool.get(x.k) || {}, perf = p.perf || cpPerf(x.k), tr = trend(x.k), here = x.present.has(at.sh);
@@ -9090,7 +9117,7 @@ function cpFrOptions(wk, f, d, h) {
     const why = [tr == null ? '' : Math.abs(tr) < 0.5 ? 'unlock stable depuis l’import précédent' : `unlock ${tr > 0 ? '+' : '−'}${nf(Math.abs(tr), 0, 1)} pts depuis l’import précédent`, cpWhy(H, x.k, wk), mineWeek.has(x.k) ? 'déjà dans votre semaine' : legacy.has(x.k) ? 'dans votre liste du lundi' : ''].filter(Boolean).join(' · ');
     const nw = newMap.get(x.k), nn = nw ? (T.get(x.k) || {n: 0}).n : 0;
     const newc = !!nw && !taken && here;
-    const newWhy = nw ? `nouveau · arrivé le ${fmtDateFr(nw.date)} · ${nn ? `coaché ${nn} fois` : 'jamais coaché'}${fourthBy.has(x.k) ? ` · 4e heure avec ${fourthBy.get(x.k)} ce jour-là` : ''}` : '';
+    const newWhy = nw ? `nouveau · arrivé le ${fmtDateFr(nw.date)} · ${nn ? `coaché ${nn} fois` : 'jamais coaché'}${fourthBy.has(x.k) ? ` · coaché par ${fourthBy.get(x.k)} ce jour-là` : ''}` : '';
     return {k: x.k, name: x.name.replace(/\s+(mym|of)$/i, '').trim() || x.name, perf, tr, here, mine, taken, block, adv, why: nw ? newWhy : why, newc, nn, pid: [...x.pf][0] || '', type: p.type || null, chosen: cur.some(c => c.k === x.k), mineWeek: mineWeek.has(x.k)};
   }).sort((a, b) => b.chosen - a.chosen || b.newc - a.newc || (a.newc && b.newc ? a.nn - b.nn : 0) || b.adv - a.adv || b.mineWeek - a.mineWeek || (b.adv ? (b.tr ?? 0) - (a.tr ?? 0) : 0) || !!a.taken - !!b.taken || b.here - a.here || !!b.perf - !!a.perf || b.mine - a.mine || GRADE_ORDER.indexOf(a.perf ? a.perf.grade : 'Z') - GRADE_ORDER.indexOf(b.perf ? b.perf.grade : 'Z') || a.name.localeCompare(b.name, 'fr'));
 }
