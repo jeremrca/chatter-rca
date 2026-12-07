@@ -8816,9 +8816,9 @@ function cpBuild(wk, existing) {
 }
 const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : isoOf(new Date()); return cpCoaches(wk).reduce((n, c) => { const S = (W.sups || {})[c.s.id]; const have = S ? cpItemsOn(S, day0).filter(it => cpItShift(S, it) === c.shift).length : 0; return n + Math.max(0, 3 - have); }, 0); };
 // Subs français : 5 chatteurs par semaine, au moins 3 jours sur leurs modèles et sur leurs shifts (index PLAN_SHIFTS : 2 = 16h-22h, 3 = 22h-4h)
-// James (07/12/2026) : de nuit, minuit → 8h (heures 24 à 31 de la grille du jour d = nuit du jour d au lendemain), off la nuit du dimanche au lundi,
-// toutes les modèles, un chatteur choisi est recopié sur toutes ses nuits de la semaine (dup), liste de conseils par catégories (reco).
-const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}, 'fr-james': {n: 6, shifts: [3, 0], h0: 24, h1: 32, off: [6], dup: true, reco: true}};
+// James (08/12/2026) : horaires qui changent, grille de 24 h tous les jours (0h → 24h du jour même, h0/h1), pas de jour off,
+// toutes les modèles, un chatteur choisi est recopié sur tous les jours de la semaine (dup), liste de conseils par catégories (reco).
+const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}, 'fr-james': {n: 6, shifts: [0, 1, 2, 3], h0: 0, h1: 24, off: [], dup: true, reco: true}};
 const cpFrList = () => frList().filter(f => CP_FR[f.id]);
 /* ---------- Subs français : planning fait par eux-mêmes (depuis le 03/12/2026) ----------
    Leurs horaires changent d'un jour à l'autre : ils remplissent eux-mêmes une grille de 12h à 5h du matin.
@@ -8830,7 +8830,8 @@ const CP_FR_H0 = 12, CP_FR_H1 = 29, CP_FR_MAX = 2;
 const cpFrp = (wk, fid, make) => { const st = cpState(); if (!make) return ((st.frp || {})[wk] || {})[fid] || null; return ((st.frp ||= {})[wk] ||= {})[fid] ||= {slots: {}}; };
 const cpFrShiftOf = h => { const x = ((h % 24) + 24) % 24; return x >= 4 && x < 10 ? 0 : x >= 10 && x < 16 ? 1 : x >= 16 && x < 22 ? 2 : 3; };
 // Jour et shift du planning de l'équipe pour l'heure h du jour d (4h-5h du matin : le shift 4h-10h du lendemain)
-const cpFrPlanAt = (wk, d, h) => h >= 28 ? {wk: d === 6 ? addDaysIso(wk, 7) : wk, d: (d + 1) % 7, sh: 0} : {wk, d, sh: cpFrShiftOf(h)};
+// 0h-4h du jour d : shift 22h-4h commencé la veille
+const cpFrPlanAt = (wk, d, h) => h < 4 ? {wk: d === 0 ? addDaysIso(wk, -7) : wk, d: (d + 6) % 7, sh: 3} : h >= 28 ? {wk: d === 6 ? addDaysIso(wk, 7) : wk, d: (d + 1) % 7, sh: 0} : {wk, d, sh: cpFrShiftOf(h)};
 const cpFrSlotKeys = P => Object.keys((P && P.slots) || {}).filter(key => (P.slots[key] || []).length).sort((a, b) => { const [da, ha] = a.split('|').map(Number), [db, hb] = b.split('|').map(Number); return da - db || ha - hb; });
 function cpFrSlotItems(wk, fid) {
   const P = cpFrp(wk, fid), seen = new Map();
@@ -9103,8 +9104,9 @@ function cpFrGridHTML(wk, f, d) {
   }
   const wkN = cpFrSlotItems(wk, f.id).length;
   if (cfg.reco) { const m = cpFrMix(wk, f.id);
-    return `<p class="hint" style="margin:0 0 6px"><strong>${esc(cpFrNight(d)[0].toUpperCase() + cpFrNight(d).slice(1))}, de minuit à 8h (heure française).</strong> ${can ? 'Cliquez sur « Choisir un chatteur » : le site vous propose en premier les chatteurs qu’il conseille, rangés par catégorie. Le chatteur choisi est recopié <strong>à la même heure sur toutes vos nuits de la semaine</strong> où il travaille (à une autre heure de la nuit si besoin) : vous le suivez toute la semaine. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`}</p>
-    <p class="hint" style="margin:0 0 8px"><strong>${plural(n, 'heure', 'heures')} cette nuit · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine</strong> (objectif ${cfg.n} : moitié très bons, moitié nouveaux ou maillons faibles) · très bons ${m.strong} · nouveaux ${m.new} · maillons faibles ${m.weak}${m.mid ? ` · milieu de tableau ${m.mid}` : ''}. Off la ${esc((cfg.off || []).map(cpFrNight).join(', '))}.</p>
+    const dayT = (cfg.h1 ?? CP_FR_H1) <= 24 ? `${CP_DAYS[d]} ${fmtDayFr(date).replace(/^\S+\s/, '')}, ${(cfg.h1 ?? CP_FR_H1) - (cfg.h0 ?? CP_FR_H0) >= 24 ? 'sur 24 heures, de minuit à minuit' : `de ${fmtH(cfg.h0 ?? CP_FR_H0)} à ${fmtH(cfg.h1 ?? CP_FR_H1)}`} (heure française)` : `${cpFrNight(d)[0].toUpperCase() + cpFrNight(d).slice(1)}, de ${fmtH((cfg.h0 ?? CP_FR_H0) % 24)} à ${fmtH((cfg.h1 ?? CP_FR_H1) % 24)} (heure française)`;
+    return `<p class="hint" style="margin:0 0 6px"><strong>${esc(dayT)}.</strong> ${can ? 'Vos horaires changent : remplissez seulement les heures où vous travaillez. ' : ''}${can ? 'Cliquez sur « Choisir un chatteur » : le site vous propose en premier les chatteurs qu’il conseille, rangés par catégorie. Le chatteur choisi est recopié <strong>à la même heure sur tous les jours de la semaine</strong> où il travaille (à l’heure la plus proche si besoin) : vous le suivez toute la semaine. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`}</p>
+    <p class="hint" style="margin:0 0 8px"><strong>${plural(n, 'heure', 'heures')} ce jour-là · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine</strong> (objectif ${cfg.n} : moitié très bons, moitié nouveaux ou maillons faibles) · très bons ${m.strong} · nouveaux ${m.new} · maillons faibles ${m.weak}${m.mid ? ` · milieu de tableau ${m.mid}` : ''}.${(cfg.off || []).length ? ` Off la ${esc(cfg.off.map(cpFrNight).join(', '))}.` : ''}</p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-tbl cpfr-tbl"><tbody>${rows.join('')}</tbody></table></div>`; }
   return `<p class="hint" style="margin:0 0 8px">${can ? 'Cliquez sur « Choisir un chatteur » aux heures où vous coachez : le site vous propose les chatteurs en shift à cette heure-là, ceux qu’il conseille en couleur. Deux chatteurs au plus par heure. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`} <strong>${plural(n, 'heure', 'heures')} ce jour-là · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine.</strong></p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-tbl cpfr-tbl"><tbody>${rows.join('')}</tbody></table></div>`;
@@ -9176,12 +9178,12 @@ function cpFrDup(wk, f, d, h, o) {
     const hours = []; for (let hh = cfg.h0 ?? CP_FR_H0; hh < (cfg.h1 ?? CP_FR_H1); hh++) hours.push(hh);
     if (hours.every(hh => cpFrPast(wk, dd, hh))) continue;
     if (hours.some(hh => (P.slots[`${dd}|${hh}`] || []).some(c => c.k === o.k))) { done.push(dd); continue; }
-    let why = 'pas au planning cette nuit-là', put = null;
+    let why = 'pas au planning ce jour-là', put = null;
     for (const hh of hours.slice().sort((a, b) => Math.abs(a - h) - Math.abs(b - h) || a - b)) {
       if (cpFrPast(wk, dd, hh)) continue;
       const at = cpFrPlanAt(wk, dd, hh), x = roster(at).get(o.k); if (!x || !x.shifts.has(at.sh)) continue;
-      if (!x.present.has(at.sh)) { why = 'absent ou remplacé cette nuit-là'; continue; }
-      if ((P.slots[`${dd}|${hh}`] || []).length >= CP_FR_MAX) { why = 'heures déjà pleines cette nuit-là'; continue; }
+      if (!x.present.has(at.sh)) { why = 'absent ou remplacé ce jour-là'; continue; }
+      if ((P.slots[`${dd}|${hh}`] || []).length >= CP_FR_MAX) { why = 'heures déjà pleines ce jour-là'; continue; }
       put = hh; break;
     }
     if (put == null) { skip.push({dd, why}); continue; }
@@ -9204,7 +9206,7 @@ function cpFrPick(wk, fid, d, h, done) {
   const listHTML = () => { if (cfg.reco) return recoHTML(); const L = opts.filter(o => all || o.mine || o.chosen), na = L.filter(o => o.adv || o.newc).length;
     return L.length ? `${na ? '' : '<p class="hint" style="margin:0 0 6px">Aucun chatteur conseillé à cette heure-là.</p>'}${L.map(opt).join('')}` : `<p class="hint">Aucun chatteur ${all ? '' : 'de vos modèles '}en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} ce jour-là${all ? '' : ' : cochez « autres modèles »'}.</p>`; };
   bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:${FR_COLOR};max-width:640px"><h3><span class="sdot"></span>Coaching ${fmtH(h)} - ${fmtH(h + 1)} · ${h >= 24 ? `nuit du ${esc(CP_DAYS[d].toLowerCase())} au ${esc(CP_DAYS[(d + 1) % 7].toLowerCase())}` : `${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}`}</h3>
-    ${cfg.reco ? (() => { const m = cpFrMix(wk, fid); return `<p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là, toutes modèles. <strong style="color:${FR_COLOR}">En couleur, ceux que je conseille</strong>, rangés par catégorie : objectif ${cfg.n} chatteurs dans la semaine, moitié très bons, moitié nouveaux ou maillons faibles (vous en avez ${m.strong} très bon${m.strong > 1 ? 's' : ''} et ${m.new + m.weak} nouveau${m.new + m.weak > 1 ? 'x' : ''} ou maillon${m.new + m.weak > 1 ? 's' : ''} faible${m.new + m.weak > 1 ? 's' : ''} : la catégorie qui manque passe en premier). Les modèles qui ont le plus besoin d’aide (note moyenne la plus basse cette semaine) passent en tête de chaque catégorie. Le chatteur choisi est recopié sur toutes vos nuits de la semaine où il travaille.</p>`; })() : `<p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là. <strong style="color:${FR_COLOR}">En premier, les nouveaux chatteurs</strong> (arrivés depuis moins de 14 jours, le moins coaché d’abord) : à prioriser. <strong style="color:${FR_COLOR}">Ensuite, en couleur, ceux que je conseille</strong> : pas coachés par un sup cette semaine, lettre B ou C (de la marge pour progresser), unlock en hausse ou pas coachés depuis longtemps. Deux chatteurs au plus par heure.</p>`}
+    ${cfg.reco ? (() => { const m = cpFrMix(wk, fid); return `<p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là, toutes modèles. <strong style="color:${FR_COLOR}">En couleur, ceux que je conseille</strong>, rangés par catégorie : objectif ${cfg.n} chatteurs dans la semaine, moitié très bons, moitié nouveaux ou maillons faibles (vous en avez ${m.strong} très bon${m.strong > 1 ? 's' : ''} et ${m.new + m.weak} nouveau${m.new + m.weak > 1 ? 'x' : ''} ou maillon${m.new + m.weak > 1 ? 's' : ''} faible${m.new + m.weak > 1 ? 's' : ''} : la catégorie qui manque passe en premier). Les modèles qui ont le plus besoin d’aide (note moyenne la plus basse cette semaine) passent en tête de chaque catégorie. Le chatteur choisi est recopié sur tous les jours de la semaine où il travaille.</p>`; })() : `<p class="hint" style="margin:0 0 6px">Chatteurs en shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))} à cette heure-là. <strong style="color:${FR_COLOR}">En premier, les nouveaux chatteurs</strong> (arrivés depuis moins de 14 jours, le moins coaché d’abord) : à prioriser. <strong style="color:${FR_COLOR}">Ensuite, en couleur, ceux que je conseille</strong> : pas coachés par un sup cette semaine, lettre B ou C (de la marge pour progresser), unlock en hausse ou pas coachés depuis longtemps. Deux chatteurs au plus par heure.</p>`}
     ${cfg.reco ? '' : '<label class="check" style="margin:0 0 8px"><input type="checkbox" id="cpfr-all"> Voir aussi les chatteurs des autres modèles</label>'}
     <div class="cpfr-list">${listHTML()}</div>
     <div class="acts"><button class="btn primary" data-a="0" type="button">Fermer</button></div></div>`;
@@ -9219,7 +9221,7 @@ function cpFrPick(wk, fid, d, h, done) {
     if (o.chosen) { P.slots[key] = cur.filter(c => c.k !== o.k); if (!P.slots[key].length) delete P.slots[key]; o.chosen = false; }
     else { if (cur.length >= CP_FR_MAX) return toast(`Deux chatteurs au plus par heure : retirez-en un d’abord.`, true); cur.push({k: o.k, name: o.name, pid: o.pid, type: o.type}); o.chosen = true;
       if (cfg.dup) { const r = cpFrDup(wk, f, d, h, o); saveCoach(); close();
-        return toast(`${o.name} ajouté ${r.done.length ? `sur ${r.done.length + 1} nuits cette semaine` : 'à cette heure'}${r.skip.length ? ` · pas recopié la ${r.skip.map(x => `${cpFrNight(x.dd)} (${x.why})`).join(', la ')}` : ''}.`); } }
+        return toast(`${o.name} ajouté ${r.done.length ? `sur ${r.done.length + 1} jours cette semaine` : 'à cette heure'}${r.skip.length ? ` · pas recopié ${r.skip.map(x => `${(cfg.h1 ?? CP_FR_H1) <= 24 ? CP_DAYS[x.dd].toLowerCase() : 'la ' + cpFrNight(x.dd)} (${x.why})`).join(', ')}` : ''}.`); } }
     saveCoach(); bg.querySelector('.cpfr-list').innerHTML = listHTML();
     if (o.chosen && (P.slots[key] || []).length >= CP_FR_MAX) close();
     else if (o.chosen) toast(`${o.name} ajouté à ${fmtH(h)}. Vous pouvez en choisir un 2e, ou fermer.`);
@@ -9244,7 +9246,7 @@ function cpPageHTML(wk, frMode = false) {
   const me = mySup(), dir = coachDir(), W = cpWeek(wk);
   const sups = supList(), pick = coachUI.cpSup && sups.find(s => s.id === coachUI.cpSup);
   const s = me || pick || sups.find(x => cpIsCoach(x, wk)) || sups[0];
-  const curWk = mondayOf(isoOf(new Date())), today0 = (new Date().getDay() + 6) % 7, d = coachUI.cpDay ?? (wk === curWk ? (new Date().getHours() < 8 && today0 > 0 ? today0 - 1 : today0) : 0);
+  const curWk = mondayOf(isoOf(new Date())), today0 = (new Date().getDay() + 6) % 7, d = coachUI.cpDay ?? (wk === curWk ? (new Date().getHours() < 8 && today0 > 0 && !(frMode && (CP_FR[(myFr() || {}).id] || {}).h1 <= 24) ? today0 - 1 : today0) : 0);
   const visible = W && (W.status === 'validated' || dir);
   supPenBoot();
   const tview = !frMode && coachUI.cpView === 'track' && supPen.ok, dview = !frMode && coachUI.cpView === 'dec' && supPen.ok, gview = !frMode && coachUI.cpView === 'global'; const rview = !frMode && coachUI.cpView === 'rapport';
