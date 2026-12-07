@@ -690,6 +690,11 @@ input[type=email],input[type=password]{background:var(--bg);border:1px solid var
 .g-row{display:grid;grid-template-columns:170px minmax(560px,1fr);align-items:center;gap:10px}
 .g-name{display:flex;align-items:center;gap:7px;font-weight:700;font-size:13px;white-space:nowrap}
 .g-dot{width:10px;height:10px;border-radius:3px;flex:none}
+.cprep-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.cprep-kpi{border-radius:12px;padding:12px 14px;border-left:4px solid var(--vc)}.cprep-kpi b{display:block;font-size:28px;font-weight:900;color:var(--vc);line-height:1}.cprep-kpi span{font-size:13px;color:#d4d4d8}
+.cprep-sup{display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:999px;font-weight:700;font-size:12.5px;border:1px solid var(--sc);color:#f4f4f5;background:color-mix(in srgb,var(--sc) 30%,transparent);white-space:nowrap}
+.cprep-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px}.cprep-bar i{display:block}
+tr.on>td{outline:1px solid rgba(255,255,255,.15)}
+@media (max-width:700px){.cprep-kpis{grid-template-columns:repeat(2,1fr)}}
 .g-track{position:relative;height:30px;background:var(--bg);border-radius:8px;border:1px solid var(--line-soft)}
 .g-axis .g-track{height:18px;background:none;border:0}
 .g-tick{position:absolute;top:0;transform:translateX(-50%);font-size:11px;color:var(--faint)}
@@ -7994,7 +7999,7 @@ function fxIndex() {
         const k = keyOf(r.name); if (!k) return;
         const u = r.row[FX_UK[pid]], upct = u == null || !uv.length ? null : uv.filter(v => v < u).length / uv.length;   // part des chatters avec un unlock plus bas
         perf[pid].set(k, {r, rank: i + 1, of: res.results.length, avg: res.stats.avg || {}, p, res, upct});
-        const h = hist[pid].get(k) || []; h.push({final: r.final, start: p.start, end: p.end, pid, u: r.row[FX_UK[pid]] ?? null, g: r.row.golden ?? null, ca: r.row.revenue ?? r.row.total ?? null, react: r.row.react ?? null}); hist[pid].set(k, h);
+        const h = hist[pid].get(k) || []; h.push({final: r.final, start: p.start, end: p.end, pid, u: r.row[FX_UK[pid]] ?? null, g: r.row.golden ?? null, ca: r.row.revenue ?? r.row.total ?? null, react: r.row.react ?? null, ppv: r.pal ? r.pal.ppv : (r.row.proposed ?? null)}); hist[pid].set(k, h);
       });
     }
     // Lettre des fiches : les 14 derniers jours (les deux derniers imports s'ils se suivent), comme pour le choix des chatteurs du lundi
@@ -9140,15 +9145,16 @@ function cpPageHTML(wk, frMode = false) {
   const curWk = mondayOf(isoOf(new Date())), today0 = (new Date().getDay() + 6) % 7, d = coachUI.cpDay ?? (wk === curWk ? (new Date().getHours() < 8 && today0 > 0 ? today0 - 1 : today0) : 0);
   const visible = W && (W.status === 'validated' || dir);
   supPenBoot();
-  const tview = !frMode && coachUI.cpView === 'track' && supPen.ok, dview = !frMode && coachUI.cpView === 'dec' && supPen.ok, gview = !frMode && coachUI.cpView === 'global';
+  const tview = !frMode && coachUI.cpView === 'track' && supPen.ok, dview = !frMode && coachUI.cpView === 'dec' && supPen.ok, gview = !frMode && coachUI.cpView === 'global'; const rview = !frMode && coachUI.cpView === 'rapport';
   const fr = !frMode ? null : myFr() && CP_FR[myFr().id] && !dir ? myFr() : (CP_FR[coachUI.cpFr] && frList().find(f => f.id === coachUI.cpFr)) || cpFrList()[0] || null;
-  const vsw = !frMode ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview || tview || dview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Chatteurs en coaching</button><button type="button" class="${dview ? 'on' : ''}" data-cpview="dec" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Décisions</button>` : ''}<button type="button" data-kfiches>Fiches chatters</button></div>` : '';
+  const vsw = !frMode ? `<div class="ptopt" role="tablist" style="margin-bottom:10px"><button type="button" class="${gview || tview || dview || rview ? '' : 'on'}" data-cpview="sup">${me || (fr && !dir) ? 'Mon planning' : 'Planning d’un sup'}</button><button type="button" class="${gview ? 'on' : ''}" data-cpview="global">Vue globale</button><button type="button" class="${rview ? 'on' : ''}" data-cpview="rapport" title="Évolution des chatteurs coachés, semaine par semaine">📈 Rapport de coaching</button>${supPen.ok ? `<button type="button" class="${tview ? 'on' : ''}" data-cpview="track" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Chatteurs en coaching</button><button type="button" class="${dview ? 'on' : ''}" data-cpview="dec" title="Visible uniquement par le propriétaire, Clément, Mika et Billy">🔒 Décisions</button>` : ''}<button type="button" data-kfiches>Fiches chatters</button></div>` : '';
   const supSel = frMode ? (dir ? `<label style="display:flex;gap:8px;align-items:center">Sub français <select id="cp-fr">${cpFrList().map(f => `<option value="${f.id}" ${fr && fr.id === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : '')
     : dir && !me ? `<label style="display:flex;gap:8px;align-items:center">Superviseur <select id="cp-sup">${sups.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)} · ${esc(cpRoleTxt(x, d, addDaysIso(wk, d)))}</option>`).join('')}</select></label>` : '';
   const days = `<div class="ptopt" role="tablist">${CP_DAYS.map((l, i) => `<button type="button" class="${i === d ? 'on' : ''}" data-cpday="${i}">${l} ${esc(fmtDayFr(addDaysIso(wk, i)).replace(/^\S+\s/, ''))}</button>`).join('')}</div>`;
   let body;
   try {
-    if (tview) body = cpTrackHTML(wk);
+    if (rview) body = cpReportHTML(wk);
+    else if (tview) body = cpTrackHTML(wk);
     else if (dview) body = cpDecListHTML(wk);
     else if (gview) body = `<section class="panel"><h2 style="margin:0 0 10px">Vue globale · ${esc(CP_DAYS[d])} ${esc(fmtDayFr(addDaysIso(wk, d)).replace(/^\S+\s/, ''))}</h2>${days}${cpGlobalHTML(wk, d)}${dir ? cpExHTML(wk, d) : ''}</section>`;
     else if (frMode && !fr) body = '<section class="panel empty"><h2 style="font-size:18px">Aucun sub français configuré</h2></section>';
@@ -9158,7 +9164,7 @@ function cpPageHTML(wk, frMode = false) {
       : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
   } catch (e) { console.error('[Planning sups]', e); body = `<div class="alert warn">Le planning de ${esc(s ? s.name : '')} n’a pas pu s’afficher (${esc(e.message || e)}). Le reste de la page fonctionne.</div>`; }
-  if (tview || dview) return `<div class="stack">${vsw}${body}${cpFicheHTML()}</div>`;
+  if (tview || dview || rview) return `<div class="stack">${vsw}${body}${cpFicheHTML()}</div>`;
   if (frMode) { let ov = ''; try { ov = cpFrOverviewHTML(wk, fr); } catch (e) { console.error('[Suivi français]', e); } return `<div class="stack">${ov}${body}</div>`; }
   let rep = ''; try { rep = cpRepartHTML(wk); } catch (e) { console.error('[Planning sups] répartition', e); rep = `<div class="alert warn">La répartition n’a pas pu s’afficher (${esc(e.message || e)}).</div>`; }
   return `<div class="stack">${vsw}${body}${rep}</div>`;
@@ -9178,6 +9184,73 @@ function cpFrOverviewHTML(wk, cur) {
    Tous les chatteurs du planning des sups de la semaine, avec leur superviseur et l'évolution de leurs chiffres :
    la dernière semaine importée avant le début du coaching comparée à la dernière semaine importée depuis. */
 // Décisions de fin de semaine, toutes semaines confondues (propriétaire, Clément, Mika et Billy)
+// Rapport de coaching (visible par tous) : chaque chatteur coaché comparé à sa semaine d'avant, d'après les imports du lundi.
+// Se met à jour tout seul dès que les stats de la semaine sont importées.
+const CP_REP = {
+  up: {l: 'En progression', c: '#22c55e', bg: 'rgba(34,197,94,.13)'},
+  mix: {l: 'Mitigé', c: '#f59e0b', bg: 'rgba(245,158,11,.12)'},
+  flat: {l: 'Pas d’évolution', c: '#a1a1aa', bg: 'rgba(161,161,170,.10)'},
+  down: {l: 'En recul', c: '#ef4444', bg: 'rgba(239,68,68,.13)'}
+};
+const cpRepHist = (k, start) => { const X = fxIndex(); for (const pid of ['mym', 'of']) { const h = (X.hist[pid].get(k) || []).find(x => x.start === start); if (h) return h; } return null; };
+const cpRepHasStats = wk => ['of', 'mym'].some(pid => chronoPeriods(pid).some(p => p.start === wk));
+function cpRepVerdict(a, b) {
+  if (!a || !b || a.u == null || b.u == null) return null;
+  const du = b.u - a.u, caR = a.ca > 0 ? (b.ca || 0) / a.ca : (b.ca > 0 ? 9 : 1), ppvR = a.ppv > 0 ? (b.ppv || 0) / a.ppv : 1;
+  const reactBad = b.react != null && b.react > 300 && (a.react == null || b.react > a.react * 1.5);
+  const up = du >= 3 || caR >= 1.25, down = du <= -3 || caR <= 0.75 || ppvR < 0.6 || reactBad;
+  return {du, caR, v: up && !down ? 'up' : up && down ? 'mix' : down ? 'down' : 'flat', reactBad};
+}
+function cpReportData(wk) {
+  const W = cpWeek(wk) || {}, sups = supList(), frs = frList(), rows = [], seen = new Set();
+  const push = (it, who) => { if (!it || !it.k || seen.has(it.k)) return; seen.add(it.k);
+    const a = cpRepHist(it.k, addDaysIso(wk, -7)), b = cpRepHist(it.k, wk);
+    rows.push({k: it.k, name: it.name, type: it.type, who, a, b, r: cpRepVerdict(a, b)}); };
+  for (const [sid, S] of Object.entries(W.sups || {})) { const s = sups.find(x => x.id === sid); for (const it of S.items || []) push(it, {id: sid, name: s ? s.name : sid.replace(/^sup-/, ''), color: s ? s.color : '#888'}); }
+  for (const [fid, F] of Object.entries(cpFrWeek(wk))) { const f = frs.find(x => x.id === fid); for (const it of F.items || []) push(it, {id: fid, name: f ? f.name : fid.replace(/^fr-/, ''), color: FR_COLOR, fr: true}); }
+  const bySup = new Map();
+  for (const r of rows) { const x = bySup.get(r.who.id) || {who: r.who, n: 0, cmp: 0, up: 0, mix: 0, flat: 0, down: 0, du: 0}; x.n++; if (r.r) { x.cmp++; x[r.r.v]++; x.du += r.r.du; } bySup.set(r.who.id, x); }
+  const sl = [...bySup.values()].map(x => ({...x, rate: x.cmp ? x.up / x.cmp : null, avg: x.cmp ? x.du / x.cmp : null}))
+    .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || (b.avg ?? -99) - (a.avg ?? -99));
+  return {rows, sups: sl};
+}
+function cpReportHTML(wk0) {
+  const weeks = [...new Set([...Object.keys(cpState().weeks || {}), ...Object.keys(cpState().frp || {})])].filter(w => cpRepHasStats(w) && cpRepHasStats(addDaysIso(w, -7))).sort().reverse();
+  if (!weeks.length) return '<section class="panel empty"><h2 style="font-size:18px">Pas encore de rapport</h2><p class="hint">Il faut les stats de la semaine coachée et de la semaine d’avant (import du lundi).</p></section>';
+  const wk = weeks.includes(coachUI.repWk) ? coachUI.repWk : weeks.includes(wk0) ? wk0 : weeks[0];
+  const D = cpReportData(wk), f = coachUI.repSup || '', pct = v => v == null ? '—' : nf(v, 0, 1) + ' %', money = v => v == null ? '—' : nf(Math.round(v), 0, 0);
+  const sgn = (v, d = 1) => v == null ? '' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(v), 0, d)}`;
+  const chip = w => `<span class="cprep-sup" style="--sc:${w.color}"><span class="g-dot" style="background:${w.color}"></span>${esc(w.name)}</span>`;
+  const cmpN = D.rows.filter(r => r.r).length, cnt = v => D.rows.filter(r => r.r && r.r.v === v).length;
+  const cards = Object.entries(CP_REP).map(([v, x]) => `<div class="cprep-kpi" style="--vc:${x.c};background:${x.bg}"><b>${cnt(v)}</b><span>${esc(x.l)}</span></div>`).join('');
+  const ranked = D.sups.filter(x => x.cmp >= 3), best = ranked[0], worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
+  const supRows = D.sups.map(x => { const bar = x.cmp ? Object.keys(CP_REP).map(v => x[v] ? `<i style="flex:${x[v]};background:${CP_REP[v].c}" title="${esc(CP_REP[v].l)} : ${x[v]}"></i>` : '').join('') : '';
+    return `<tr class="${f === x.who.id ? 'on' : ''}" data-repsup="${esc(x.who.id)}" style="cursor:pointer"><td>${chip(x.who)}${best && x === best ? ' 🏆' : ''}${worst && x === worst && worst.rate < 0.5 ? ' ⚠️' : ''}</td><td class="num">${x.n}</td>
+      <td><div class="cprep-bar">${bar || '<span class="muted">pas de chiffres</span>'}</div></td>
+      <td class="num"><b style="color:${x.rate == null ? 'inherit' : x.rate >= 0.5 ? '#22c55e' : x.rate >= 0.3 ? '#f59e0b' : '#ef4444'}">${x.rate == null ? '—' : Math.round(x.rate * 100) + ' %'}</b></td>
+      <td class="num ${x.avg == null ? '' : x.avg >= 1 ? 'sc-hi' : x.avg <= -1 ? 'sc-lo' : ''}">${x.avg == null ? '—' : sgn(x.avg) + ' pts'}</td></tr>`; }).join('');
+  const L = D.rows.filter(r => !f || r.who.id === f), order = {up: 0, mix: 1, flat: 2, down: 3};
+  L.sort((a, b) => (a.r ? order[a.r.v] : 9) - (b.r ? order[b.r.v] : 9) || (b.r ? b.r.du : 0) - (a.r ? a.r.du : 0));
+  const arrow = (a, b, fmt, good) => a == null && b == null ? '—' : `${fmt(a)} → <b class="${a == null || b == null ? '' : good(b, a) ? 'sc-hi' : good(a, b) ? 'sc-lo' : ''}">${fmt(b)}</b>`;
+  const rowHTML = r => { const x = r.r ? CP_REP[r.r.v] : null, a = r.a || {}, b = r.b || {};
+    return `<tr style="${x ? `background:${x.bg};box-shadow:inset 4px 0 0 ${x.c}` : ''}"><td><button type="button" class="cp-ch" data-cpk="${esc(r.k)}" data-cpn="${esc(r.name)}"><strong>${esc(r.name)}</strong></button>${r.type === 'weak' ? ' <span class="rtag hot">maillon faible</span>' : ''}</td><td>${chip(r.who)}</td>
+      <td>${x ? `<span class="pill" style="background:${x.c};color:#0b0b0f;font-weight:800">${esc(x.l)}</span>` : '<span class="muted">pas comparable</span>'}</td>
+      <td class="num">${arrow(a.u, b.u, pct, (p, q) => p > q + 0.5)}${r.r ? ` <span class="sub">(${sgn(r.r.du)})</span>` : ''}</td>
+      <td class="num">${arrow(a.g, b.g, pct, (p, q) => p > q + 0.2)}</td>
+      <td class="num">${arrow(a.ppv, b.ppv, money, (p, q) => p > q * 1.15)}</td>
+      <td class="num">${arrow(a.ca, b.ca, money, (p, q) => p > q * 1.15)}</td>
+      <td class="num">${arrow(a.react, b.react, v => v == null ? '—' : fmtDur(v), (p, q) => p < q * 0.8)}</td></tr>`; };
+  return `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0">📈 Rapport de coaching · ${esc(planWeekLabel(wk))}</h2>
+      <label style="display:flex;gap:8px;align-items:center;margin-left:auto">Semaine <select id="cprep-wk">${weeks.map(w => `<option value="${w}" ${w === wk ? 'selected' : ''}>${esc(planWeekLabel(w))}</option>`).join('')}</select></label></div>
+    <p class="hint" style="margin:0 0 10px">Chaque chatteur coaché cette semaine-là, comparé à sa semaine d’avant (stats importées le lundi). Le rapport se met à jour tout seul dès que la semaine est importée. <strong>En progression</strong> : unlock en hausse d’au moins 3 points (ou CA en hausse d’au moins 25 %) sans recul ailleurs. <strong>En recul</strong> : unlock en baisse d’au moins 3 points, CA en baisse d’au moins 25 %, PPV proposés en baisse d’au moins 40 % ou temps de réponse qui dépasse 5 min. <strong>Mitigé</strong> : un point progresse, un autre recule. À lire avec prudence : une seule semaine de recul, et le trafic change d’un modèle à l’autre.</p>
+    <div class="cprep-kpis">${cards}</div>
+    <p class="hint" style="margin:8px 0 0">${plural(D.rows.length, 'chatteur coaché', 'chatteurs coachés')}, ${cmpN} comparables (les autres n’ont pas de chiffres sur une des deux semaines).</p></section>
+  <section class="panel"><h2 style="margin:0 0 8px">Superviseurs</h2>
+    <p class="hint" style="margin:0 0 8px">Réussite = part des chatteurs en progression. 🏆 meilleur taux, ⚠️ plus faible (au moins 3 chatteurs comparables). Cliquez sur un superviseur pour ne voir que ses chatteurs.</p>
+    <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Superviseur</th><th class="num">Chatteurs</th><th style="min-width:180px">Résultat</th><th class="num">Réussite</th><th class="num">Unlock moyen</th></tr></thead><tbody>${supRows}</tbody></table></div></section>
+  <section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h2 style="margin:0">Chatteurs</h2>${f ? `<button type="button" class="btn" data-repsup="">Tous les superviseurs ✕</button>` : ''}</div>
+    <div class="tbl-wrap" style="max-height:none"><table class="cprep-tbl"><thead><tr><th>Chatteur</th><th>Superviseur</th><th>Évolution</th><th class="num">Unlock</th><th class="num">Golden</th><th class="num">PPV proposés</th><th class="num">CA</th><th class="num">Réponse</th></tr></thead><tbody>${L.map(rowHTML).join('') || '<tr><td colspan="8" class="muted">Aucun chatteur.</td></tr>'}</tbody></table></div></section>`;
+}
 function cpDecListHTML(wk) {
   const sups = supList(), frs = frList(), rows = [], today = isoOf(new Date());
   const wks = [...new Set([...Object.keys(cpState().weeks || {}), ...Object.keys(cpState().frp || {})])].filter(w => w <= wk).sort().reverse();
@@ -9285,6 +9358,8 @@ function bindCp(main, wk) {
   main.querySelectorAll('[data-cpex]').forEach(sl => sl.addEventListener('change', () => { const [date, e] = exOf(); e.s ||= {}; if (sl.value) e.s[sl.dataset.cpex] = sl.value; else delete e.s[sl.dataset.cpex]; exClean(date); saveCoach(); toast('Exception enregistrée.'); rr(); }));
   main.querySelectorAll('[data-cpoff]').forEach(cb => cb.addEventListener('change', () => { const [date, e] = exOf(); e.off ||= {}; if (cb.checked) e.off[cb.dataset.cpoff] = true; else delete e.off[cb.dataset.cpoff]; exClean(date); saveCoach(); toast(cb.checked ? 'Sup marqué absent ce jour-là.' : 'Absence retirée.'); rr(); }));
   main.querySelectorAll('[data-cpview]').forEach(b => b.addEventListener('click', () => { coachUI.cpView = b.dataset.cpview; rr(); }));
+  main.querySelectorAll('[data-repsup]').forEach(b => b.addEventListener('click', () => { const v = b.dataset.repsup; coachUI.repSup = coachUI.repSup === v ? '' : v; rr(); }));
+  main.querySelector('#cprep-wk')?.addEventListener('change', e => { coachUI.repWk = e.target.value; coachUI.repSup = ''; rr(); });
   main.querySelectorAll('[data-cpday]').forEach(b => b.addEventListener('click', () => { coachUI.cpDay = +b.dataset.cpday; rr(); }));
   main.querySelectorAll('[data-cpk]').forEach(b => b.addEventListener('click', () => { coachUI.cpk = b.dataset.cpk; coachUI.cpn = b.dataset.cpn; fxUI.filter = 'all'; render(); document.getElementById('cp-fiche')?.scrollIntoView({block: 'start'}); }));
   main.querySelector('[data-cpclose]')?.addEventListener('click', () => { coachUI.cpk = null; rr(); });
