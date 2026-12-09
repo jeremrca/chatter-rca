@@ -647,6 +647,9 @@ a.stat.an-link:hover{border-color:var(--ember)}
 .stop-motif{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid currentColor}
 .stop-motif.renvoi{color:#f87171}.stop-motif.demission{color:#fbbf24}.stop-motif.abandon{color:#c084fc}
 .stop-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.stop-miss{border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13px}
+.stop-miss-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:150px;overflow:auto}
+.stop-miss-l .pill{cursor:pointer;font-size:12.5px}
 .stop-kpi{border:1px solid var(--line);border-radius:var(--r-md);padding:8px 14px;background:var(--bg);min-width:120px}
 .stop-kpi b{display:block;font-size:22px}
 .stop-kpi small{color:var(--muted);font-size:12px}
@@ -4353,7 +4356,8 @@ function leaveScan(k, from, apply) {
 function chatterGoLeft(name, k, from, extra = {}) {
   const inList = Object.entries(planState.dayoff || {}).find(([, o]) => rosterKey(o.name) === k);
   const n = leaveScan(k, from, true);
-  (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local', left: from, ...(inList ? {off: inList[1]} : {}), ...extra};
+  const was = (planState.ignored || {})[k], off = inList ? inList[1] : was && was.off;
+  (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local', left: from, ...(off ? {off} : {}), ...extra};
   if (inList) delete planState.dayoff[inList[0]];
   savePlan();
   if (!(coachState.ignore || {})[k]) { (coachState.ignore ||= {})[k] = {name, at: Date.now(), why: 'left', plan: 1}; saveCoach(); }
@@ -4372,7 +4376,8 @@ function chatterLeave(name, k, origin) {
         : inList ? '' : `<label class="lv-o"><input type="radio" name="lv" value="mute"><span><strong>Ne plus le rappeler</strong><small>N’apparaît plus dans « Reste à planifier ». Le planning ne change pas.</small></span></label>`}
     </div>
     ${origin !== 'off' && inList ? `<p class="hint" style="font-size:12.5px;margin:10px 0 0">${esc(inList[1].name || name)} est dans la liste Jours OFF : tant qu’il ou elle fait partie de l’équipe, le rappel le ou la suit chaque jour. S’il s’agit d’une erreur de nom dans une case du planning, corrigez plutôt la case.</p>` : ''}
-    <div class="acts"><button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn primary" data-a="1" type="button">Retirer</button></div></div>`;
+    <p class="hint" style="font-size:12.5px;margin:10px 0 0">« A quitté l’agence » ouvre ensuite la fiche de sortie (plateforme, shift, motif) : elle est enregistrée dans Planning → Démissions & stops.</p>
+    <div class="acts"><button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn primary" data-a="1" type="button">Continuer</button></div></div>`;
   document.body.appendChild(bg);
   const cnt = () => { const f = bg.querySelector('#lv-from').value || today, n = leaveScan(k, f, false); bg.querySelector('#lv-n').textContent = n ? `${plural(n, 'shift à enlever', 'shifts à enlever')}.` : 'Aucun shift à venir.'; };
   cnt(); bg.querySelector('#lv-from').addEventListener('input', () => { bg.querySelector('input[value="left"]').checked = true; cnt(); });
@@ -4382,8 +4387,8 @@ function chatterLeave(name, k, origin) {
     const mode = bg.querySelector('input[name="lv"]:checked').value;
     if (mode === 'list') { if (inList) delete planState.dayoff[inList[0]]; savePlan(); if (coachState.global && coachState.global[k] && !leaveScan(k, today, false)) { delete coachState.global[k]; saveCoach(); } bg.remove(); toast(`${name} retiré(e) de la liste Jours OFF.`); return render(); }
     if (mode === 'mute') { (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local'}; savePlan(); bg.remove(); toast(`${name} n’est plus rappelé(e). Réactivable dans l’onglet Jours OFF.`); return render(); }
-    const from = bg.querySelector('#lv-from').value || today, n = chatterGoLeft(name, k, from);
-    bg.remove(); toast(`${name} supprimé(e) du planning${n ? ` · ${plural(n, 'shift enlevé', 'shifts enlevés')}` : ''}.`); render();
+    const from = bg.querySelector('#lv-from').value || today;
+    bg.remove(); stopEdit(null, {k, name: name.replace(/\s+(mym|of)$/i, '').trim() || name, date: from});   // départ = sortie tracée avec motif (Démissions & stops)
   });
   bg.querySelector('[data-a="1"]').focus();
 }
@@ -6208,7 +6213,7 @@ const stopCanUndo = r => !Sync.connected() || Sync.canDirect() || (r.by && r.by 
 // Chatteurs encore dans l'équipe, avec plateforme et shift devinés (liste Jours OFF + planning des 3 dernières semaines)
 function stopCandidates() {
   const R = nameResolver(), wk = thisMonday(), roster = teamRoster(wk, R), models = planModelsMap(), info = new Map();
-  for (const w of [addDaysIso(wk, 7), wk, addDaysIso(wk, -7), addDaysIso(wk, -14)]) for (const [ck, list] of Object.entries((planState.weeks[w] || {}).cells || {})) {
+  for (const w of [addDaysIso(wk, 7), wk, addDaysIso(wk, -7), addDaysIso(wk, -14), addDaysIso(wk, -21), addDaysIso(wk, -28)]) for (const [ck, list] of Object.entries((planState.weeks[w] || {}).cells || {})) {
     const [, sh, mid] = ck.split('|'), m = models[mid] || allModels().find(x => x.id === mid) || {};
     for (const e of list) { const k = R.key(e.n); if (!k) continue; const o = info.get(k) || {pf: {}, sh: {}}; if (m.group) o.pf[m.group] = (o.pf[m.group] || 0) + 1; o.sh[sh] = (o.sh[sh] || 0) + 1; info.set(k, o); }
   }
@@ -6219,7 +6224,15 @@ function stopCandidates() {
     const pf = suf ? suf.toLowerCase() : pfs.length > 1 && o.pf[pfs[1]] * 3 >= o.pf[pfs[0]] ? 'both' : pfs[0] || '';
     const sh = off && Array.isArray(off.shifts) && off.shifts.length ? String(off.shifts[0]) : top(o.sh)[0] || '';
     return {k, name: n, pf, sh};
-  }).filter(c => !goneNow(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  }).filter(c => !goneNow(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+    .concat(stopMissing().map(g => { const o = info.get(g.k) || {pf: {}, sh: {}}, pfs = top(o.pf), suf = (/\s(mym|of)$/i.exec((g.off && g.off.name) || '') || [])[1];
+      return {k: g.k, name: g.name, gone: g.left, pf: suf ? suf.toLowerCase() : pfs[0] || '', sh: g.off && Array.isArray(g.off.shifts) && g.off.shifts.length ? String(g.off.shifts[0]) : top(o.sh)[0] || ''}; }));
+}
+// Chatteurs retirés (bouton « Retirer » d'avant les stops) sans sortie enregistrée : motif à compléter
+function stopMissing() {
+  const st = planState.stops || {}, live = new Set(Object.values(st).filter(r => !r.undone).map(r => r.k));
+  return Object.entries(planState.ignored || {}).filter(([k, g]) => g && g.left && !live.has(k) && !(g.stop && st[g.stop] && !st[g.stop].undone))
+    .map(([k, g]) => ({k, name: String(g.name || k).replace(/\s+(mym|of)$/i, '').trim(), left: g.left, by: g.by || '', off: g.off})).sort((a, b) => b.left.localeCompare(a.left) || a.name.localeCompare(b.name, 'fr'));
 }
 function stopsHTML() {
   const list = stopList(), live = list.filter(r => !r.undone), t = isoOf(new Date()), ym = t.slice(0, 7);
@@ -6230,6 +6243,8 @@ function stopsHTML() {
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0">Sorties des chatteurs</h2>
       <button class="btn primary" type="button" id="stop-add" style="margin-left:auto">+ Ajouter une nouvelle sortie</button></div>
     <p class="hint" style="margin:0 0 12px">Une sortie enregistrée enlève le chatteur de tout le site à partir de la date du stop : ses shifts à venir dans le planning, la liste Jours OFF / Base chatters, le rappel « Reste à planifier », le suivi et le coaching, les listes de noms (pénalités, primes, cams, congés…) et les tableaux de bord, classements et analyses d’équipe. Ses pénalités et primes passées restent enregistrées. Chaque sortie est tracée ici : qui l’a saisie et quand.</p>
+    ${(() => { const miss = stopMissing(); if (!miss.length) return ''; return `<div class="stop-miss"><strong>⚠️ ${plural(miss.length, 'chatteur retiré', 'chatteurs retirés')} du site sans motif</strong> <span class="muted">(ancien bouton « Retirer » du planning). Cliquez un nom pour compléter sa sortie :</span>
+      <div class="stop-miss-l">${miss.map(g => `<button type="button" class="pill" data-stopmiss="${esc(g.k)}" title="Retiré(e) le ${esc(fmtDateFr(g.left))}${g.by ? ` par ${esc(g.by)}` : ''}">${esc(g.name)} <span class="muted">${esc(fmtDateFr(g.left).replace(/\s\d{4}$/, ''))}</span></button>`).join('')}</div></div>`; })()}
     <div class="stop-kpis">
       <div class="stop-kpi"><b>${month.length}</b><small>sorties en ${esc(monthLabel(ym).toLowerCase())}</small></div>
       ${Object.entries(STOP_MOTIFS).map(([k, l]) => `<div class="stop-kpi"><b>${cnt(k)}</b><small><span class="stop-motif ${k}">${l}</span></small></div>`).join('')}
@@ -6254,22 +6269,25 @@ function stopsHTML() {
 }
 function bindStops(main) {
   main.querySelector('#stop-add')?.addEventListener('click', () => stopEdit());
+  main.querySelectorAll('[data-stopmiss]').forEach(b => b.addEventListener('click', () => { const g = stopMissing().find(x => x.k === b.dataset.stopmiss); if (g) stopEdit(null, {k: g.k, name: g.name, date: g.left}); }));
   main.querySelectorAll('[data-stopf]').forEach(b => b.addEventListener('click', () => { planUI.stopf = b.dataset.stopf; const y = window.scrollY; render(); window.scrollTo(0, y); }));
   const q = main.querySelector('#stop-q');
   q?.addEventListener('input', () => { planUI.stopq = q.value; render(); const n = document.getElementById('stop-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   main.querySelectorAll('[data-stopundo]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); stopUndo(b.dataset.stopundo); }));
   main.querySelectorAll('tr[data-stopid]').forEach(tr => tr.addEventListener('click', () => { const r = (planState.stops || {})[tr.dataset.stopid]; if (r && !r.undone) stopEdit(tr.dataset.stopid); }));
 }
-function stopEdit(id) {
+function stopEdit(id, preset) {
   const store = planState.stops ||= {}, cur = id ? {...store[id]} : {date: isoOf(new Date()), motif: '', pf: '', shift: ''};
   if (id && !store[id]) return;
   const cands = id ? [] : stopCandidates(), today = isoOf(new Date());
+  if (preset && preset.k && !cands.some(c => c.k === preset.k)) cands.unshift({k: preset.k, name: preset.name, pf: '', sh: ''});
+  const optC = c => `<option value="${esc(c.k)}">${esc(c.name)}${c.gone ? ` · retiré(e) le ${esc(fmtDateFr(c.gone))}` : ''}</option>`;
   const bg = document.createElement('div'); bg.className = 'modal-bg';
   const f = (label, html, wide) => `<label class="sf ${wide ? 'wide' : ''}"><span>${label}</span>${html}</label>`;
   bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:#f87171;max-width:580px"><h3><span class="sdot"></span>${id ? `Sortie de ${esc(cur.name)}` : 'Nouvelle sortie d’un chatteur'}</h3>
     <form class="sform" novalidate>
       ${id ? f('Chatteur', `<input type="text" value="${esc(cur.name)}" disabled>`, true)
-        : f('Nom du chatteur', `<select name="name"><option value="">Choisir…</option>${cands.map(c => `<option value="${esc(c.k)}">${esc(c.name)}</option>`).join('')}</select>`, true)}
+        : f('Nom du chatteur', `<select name="name"><option value="">Choisir…</option>${cands.filter(c => !c.gone).map(optC).join('')}${cands.some(c => c.gone) ? `<optgroup label="Déjà retirés du site, motif à compléter">${cands.filter(c => c.gone).map(optC).join('')}</optgroup>` : ''}</select>`, true)}
       ${f('Plateforme', `<select name="pf"><option value="">Choisir…</option>${Object.entries(STOP_PF).map(([k, l]) => `<option value="${k}" ${cur.pf === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
       ${f('Shift', `<select name="shift"><option value="">Choisir…</option>${PLAN_SHIFTS.map((_, i) => `<option value="${i}" ${String(cur.shift) === String(i) ? 'selected' : ''}>${esc(shiftLbl(i))}</option>`).join('')}</select>`)}
       ${f('Date du stop', `<input type="date" name="date" value="${esc(cur.date || today)}" ${id ? 'disabled' : ''}>`)}
@@ -6285,11 +6303,13 @@ function stopEdit(id) {
     const c = cands.find(x => x.k === form.name.value), d = form.date.value || today, el = bg.querySelector('#stop-n');
     if (!c) { el.textContent = ''; return; }
     const n = leaveScan(c.k, d, false);
+    if (c.gone) { el.innerHTML = `<b>${esc(c.name)}</b> est déjà retiré(e) du site depuis le ${esc(fmtDateFr(c.gone))} : la sortie complète la trace (motif, plateforme, shift)${n ? `, et enlève encore <b>${plural(n, 'shift', 'shifts')}</b> du planning` : ''}.`; return; }
     el.innerHTML = `À l’enregistrement : <b>${esc(c.name)}</b> sera retiré(e) du site à partir du ${esc(fmtDateFr(d))}${n ? `, avec <b>${plural(n, 'shift', 'shifts')}</b> enlevés du planning` : ' (aucun shift à venir dans le planning)'}.`;
   };
   if (!id) {
-    form.name.addEventListener('change', () => { const c = cands.find(x => x.k === form.name.value); if (c) { if (c.pf) form.pf.value = c.pf; if (c.sh !== '') form.shift.value = c.sh; } preview(); });
+    form.name.addEventListener('change', () => { const c = cands.find(x => x.k === form.name.value); if (c) { if (c.pf) form.pf.value = c.pf; if (c.sh !== '') form.shift.value = c.sh; if (c.gone) form.date.value = c.gone; } preview(); });
     form.date.addEventListener('input', preview);
+    if (preset && preset.k) { form.name.value = preset.k; form.name.dispatchEvent(new Event('change')); if (preset.date) { form.date.value = preset.date; preview(); } }
   }
   bg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   bg.addEventListener('click', e => {
@@ -6307,11 +6327,11 @@ function stopEdit(id) {
     }
     const sid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     store[sid] = {name: c.name, k: c.k, pf: form.pf.value, shift: +form.shift.value, date, motif: form.motif.value, ...(note ? {note} : {}), by: who(Sync.email()) || 'local', at: Date.now()};
-    const n = chatterGoLeft(c.name, c.k, date, {stop: sid});   // enregistre aussi le planning
+    const prev = (planState.ignored || {})[c.k], n = chatterGoLeft(c.name, c.k, date, {stop: sid, ...(prev && prev.off && !planState.ignored[c.k].off ? {off: prev.off} : {})});   // enregistre aussi le planning
     store[sid].n = n; savePlan(); store_invalidate_safe();
     close(); toast(`Sortie de ${c.name} enregistrée (${STOP_MOTIFS[form.motif.value]}) : retiré(e) du site${n ? ` · ${plural(n, 'shift enlevé', 'shifts enlevés')}` : ''}.`); render();
   });
-  document.body.appendChild(bg); (id ? form.pf : form.name).focus();
+  document.body.appendChild(bg); (id ? form.pf : preset ? form.motif : form.name).focus();
 }
 function store_invalidate_safe() { try { goneSync(); store.invalidate(); } catch {} }
 async function stopUndo(id) {
@@ -6401,7 +6421,7 @@ function planTabsHTML() {
   const CH = [
     ['week', '📅 Planning de la semaine', ''],
     ['onb', '🎓 Onboarding', sub(nOnb)],
-    ['off', '🗓️ Jours OFF / Base chatters', sub(Object.keys(planState.dayoff || {}).length)],
+    ['off', '🗓️ Jours OFF / Base chatters', sub(Object.values(planState.dayoff || {}).filter(o => !goneNow(o.name)).length)],
     ['abs', '🙋 Demandes d’absence', badge(nAbs)],
     ['conges', '🌴 Congés', wCg && congeCanDecide() ? badge(wCg, plural(wCg, 'demande', 'demandes') + ' à valider') : sub(nCg)],
     ['bilan', '📊 Bilan absences & retards', ''],
@@ -6423,11 +6443,11 @@ function bindPlanTabs(main) {
 }
 // Base chatters (= liste « Jours OFF / Base chatters ») : on ne peut planifier que les chatters qui y sont
 const baseOn = () => Object.keys(planState.dayoff || {}).length > 0;
-const baseList = () => Object.values(planState.dayoff || {}).map(o => o.name).filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr'));
+const baseList = () => Object.values(planState.dayoff || {}).map(o => o.name).filter(n => n && !goneNow(n)).sort((a, b) => a.localeCompare(b, 'fr'));
 function baseName(n) {
   const k = rosterKey(n); if (!k) return null; const L = Object.values(planState.dayoff || {});
   const o = L.find(x => rosterKey(x.name) === k) || L.find(x => nearKey(rosterKey(x.name), k));
-  return o ? o.name.replace(/\s+(mym|of)$/i, '').trim() : null;
+  return o && !goneNow(o.name) ? o.name.replace(/\s+(mym|of)$/i, '').trim() : null;
 }
 const notInBaseMsg = bad => `${bad.map(n => `« ${esc(n)} »`).join(', ')} ${bad.length > 1 ? 'ne sont pas' : 'n’est pas'} dans la base chatters. Ajoutez-${bad.length > 1 ? 'les' : 'le'} d’abord dans Planning → Jours OFF / Base chatters.`;
 function offAutoShifts() {
@@ -6441,7 +6461,7 @@ function offAutoShifts() {
   if (n) savePlan();
 }
 function offViewHTML() {
-  const list = Object.entries(dayOff()).map(([k, o]) => ({k, ...o})).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const list = Object.entries(dayOff()).map(([k, o]) => ({k, ...o})).filter(o => !goneNow(o.name)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const perDay = PLAN_DAYS.map((_, i) => list.filter(o => (o.days || []).includes(i)).length);
   return `<div class="stack">
     <section class="panel"><h2>Coller la liste des jours OFF</h2>
@@ -10334,7 +10354,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612092;
+  const APP_BUILD = 202612093;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
