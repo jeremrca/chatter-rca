@@ -613,6 +613,37 @@ input[type=email],input[type=password]{background:var(--bg);border:1px solid var
 .pgroup .pg-i{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--bg);font-size:19px;flex:0 0 auto}
 .pgroup button.on{color:var(--text);border-color:var(--ember);background:linear-gradient(90deg,rgba(224,51,106,.18),rgba(91,63,208,.14));box-shadow:0 0 0 1px rgba(224,51,106,.25),0 8px 24px -12px rgba(224,51,106,.55)}
 .pgroup button:not(.on):hover{color:var(--text);border-color:var(--ember)}
+.an-tools{display:flex;gap:6px;margin-left:auto}
+.an-tools .btn.on{border-color:var(--ember);color:var(--text)}
+a.stat.an-link{text-decoration:none;color:inherit;border-style:dashed}
+a.stat.an-link:hover{border-color:var(--ember)}
+.tm-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px}
+.tm-head{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;justify-content:space-between;padding:0 4px}
+.tm-t{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.tm-live{font-size:12px;font-weight:800;color:#1c1203;background:#f59e0b;border-radius:99px;padding:2px 9px;vertical-align:middle}
+.tm-leg{display:flex;gap:12px;font-size:12.5px;font-weight:700}
+.tm-leg .tk-up{color:var(--green)}.tm-leg .tk-down{color:var(--red)}.tm-leg .tk-flat{color:var(--muted)}
+.tk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.tk{position:relative;text-align:left;display:flex;flex-direction:column;gap:3px;padding:12px 14px 12px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer;overflow:hidden;transition:border-color .15s,transform .15s}
+.tk::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--line)}
+.tk:hover{transform:translateY(-1px);border-color:var(--ember)}
+.tk.on{border-color:var(--ember);box-shadow:0 0 0 1px var(--ember)}
+.tk small{font-size:12px;color:var(--muted);font-weight:700}
+.tk b{font-size:24px;line-height:1.15}
+.tk em{font-style:normal;font-size:11.5px;color:var(--faint)}
+.tk .tk-d{font-size:13px;font-weight:800}
+.tk .tk-d i{font-style:normal;font-weight:600;font-size:11px;opacity:.8}
+.tk .tk-na{color:var(--faint);font-weight:600}
+.tk-up{background:linear-gradient(135deg,rgba(69,208,143,.13),transparent 60%),var(--surface)}.tk-up::before{background:var(--green)}.tk-up .tk-d{color:var(--green)}
+.tk-down{background:linear-gradient(135deg,rgba(240,96,94,.13),transparent 60%),var(--surface)}.tk-down::before{background:var(--red)}.tk-down .tk-d{color:var(--red)}
+.tk-flat::before{background:var(--muted)}.tk-flat .tk-d{color:var(--muted)}
+.tm-grades{display:flex;flex-direction:column;gap:8px;max-width:720px}
+.tm-g{display:grid;grid-template-columns:92px 1fr 40px 44px;gap:10px;align-items:center}
+.tm-g .badge{justify-self:start}
+.tm-gb{position:relative;height:18px;border-radius:6px;background:var(--bg);overflow:hidden}
+.tm-gb i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;opacity:.9;background:currentColor}
+.tm-gb i.prev{background:transparent;border:2px solid rgba(255,255,255,.35);opacity:1}
+.tm-g b{text-align:right}
 .stop-motif{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid currentColor}
 .stop-motif.renvoi{color:#f87171}.stop-motif.demission{color:#fbbf24}.stop-motif.abandon{color:#c084fc}
 .stop-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
@@ -2401,7 +2432,11 @@ function route() {
   if (rest === 'coaching') return {pid, page:'coaching'};
   if (rest === 'organigramme') return {pid, page:'org'};
   if (rest === 'asv' || rest.startsWith('asv/')) return {pid, page:'asv', sub: rest.split('/')[1] || 'dashboard'};
-  return {pid, page: PAGE_LABEL[rest] ? rest : 'dashboard'};
+  // Depuis le 09/12/2026 : l'analyse ne passe plus que par l'espace Agence (OF + MYM, pid « mym ») ; les anciennes
+  // archives Infloww (pid « of ») ne sont plus dans le menu, leurs adresses mènent à l'agence (rien n'est effacé).
+  // « Tableau de bord » et « Chatters » ne font plus qu'une page : Chatteurs.
+  const page = PAGE_LABEL[rest] ? rest : 'chatters';
+  return {pid: 'mym', page: page === 'dashboard' ? 'chatters' : page};
 }
 function go(h) {
   routeHash = h;
@@ -2429,7 +2464,8 @@ document.addEventListener('click', e => {
 // Depuis le 30/11/2026 tout passe par MyPulse : l'espace MYM est le classement général de l'agence (OF + MYM),
 // l'espace OF garde les anciens imports Infloww (consultables, rien n'est effacé).
 const CHAT_NAME = {mym: 'Agence · OF + MYM', of: 'OnlyFans · archives Infloww'};
-const CHAT_PAGES = [['dashboard','Tableau de bord'],['chatters','Chatters'],['analytics',`Analyse d'équipe`],['history','Historique'],['import','Import'],['settings','Paramètres']];
+const CHAT_PAGES = [['chatters','Chatteurs'],['analytics',`Analyse d'équipe`]];
+const CHAT_TOOLS = ['import', 'settings', 'history'];   // pages hors menu : boutons en haut des pages d'analyse
 const NAV_SECTIONS = [
   {id:'chat', label:'Analyse chatter', icon:'chatters', pages: CHAT_PAGES}
 ];
@@ -2437,7 +2473,7 @@ let navRt = null;
 function renderNav(rt) {
   navRt = rt;
   // La rubrique de la page ouverte est toujours dépliée
-  for (const s of NAV_SECTIONS) if (s.pages && s.pages.some(([k]) => k === rt.page)) { const key = `${rt.pid}-${s.id}`; if (!ui.navOpen[key]) { ui.navOpen[key] = true; saveUI(); } }
+  for (const s of NAV_SECTIONS) if (s.pages && (s.pages.some(([k]) => k === rt.page) || CHAT_TOOLS.includes(rt.page))) { const key = `${rt.pid}-${s.id}`; if (!ui.navOpen[key]) { ui.navOpen[key] = true; saveUI(); } }
   const planOn = rt.page === 'planning', suiOn = rt.page === 'suivi', camOn = rt.page === 'cams', coOn = rt.page === 'coaching', orgOn = rt.page === 'org', asvOn = rt.page === 'asv';
   const asvPid = asvOn ? rt.pid : (asvUI.lastPid || 'mym');
   const pend = camsPending();
@@ -2445,12 +2481,12 @@ function renderNav(rt) {
     <a href="#${rt.pid}/suivi" class="nav-top ${suiOn ? 'on' : ''}" ${suiOn ? 'aria-current="page"' : ''} title="Pénalités, réattributions et primes">${icon('suivi')}<span>Primes & Pénalités</span></a>
     <a href="#${rt.pid}/cams" class="nav-top ${camOn ? 'on' : ''}" ${camOn ? 'aria-current="page"' : ''} title="Gestion des cams et customs${pend.all.length ? ` · ${pend.all.length} en attente` : ''}">${icon('cams')}<span>Cam / Custom</span>${pend.all.length ? `<span class="nbadge ${pend.worst === 3 ? 'hot pulse' : pend.worst === 2 ? 'hot' : ''}">${pend.all.length}</span>` : ''}</a>
     <a href="#${rt.pid}/coaching" class="nav-top ${coOn ? 'on' : ''}" ${coOn ? 'aria-current="page"' : ''} title="Chatters à accompagner cette semaine">${icon('coach')}<span>Suivi des chatters</span></a>
-    <a href="#${asvPid}/asv/dashboard" class="nav-top ${asvOn ? 'on' : ''}" ${asvOn ? 'aria-current="page"' : ''} title="ASV OnlyFans et MYM">${icon('asv')}<span>ASV global</span></a></div>` + ['mym', 'of'].map(pid => {
+    <a href="#${asvPid}/asv/dashboard" class="nav-top ${asvOn ? 'on' : ''}" ${asvOn ? 'aria-current="page"' : ''} title="ASV OnlyFans et MYM">${icon('asv')}<span>ASV global</span></a></div>` + ['mym'].map(pid => {
     const P = PLATFORMS[pid];
     return `<div class="nav-group ${rt.pid === pid && !planOn && !suiOn && !camOn && !coOn && !orgOn && !asvOn ? 'cur' : ''}"><div class="nav-head">${pbadge(P)}<span>${CHAT_NAME[pid] || P.name}</span></div>
       ${NAV_SECTIONS.map(s => {
         if (s.link) { const on = rt.pid === pid && rt.page === s.link; return `<a href="#${pid}/${s.link}" class="nav-top ${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''} title="${esc(s.label)} ${P.name}">${icon(s.icon)}<span>${esc(s.label)}</span></a>`; }
-        const key = `${pid}-${s.id}`, open = !!ui.navOpen[key], inside = rt.pid === pid && s.pages.some(([k]) => k === rt.page);
+        const key = `${pid}-${s.id}`, open = !!ui.navOpen[key], inside = rt.pid === pid && (s.pages.some(([k]) => k === rt.page) || CHAT_TOOLS.includes(rt.page));
         return `<button type="button" class="nav-sec ${inside ? 'has-on' : ''}" data-sec="${key}" aria-expanded="${open}" title="${esc(s.label)} ${P.name}">${icon(s.icon)}<span>${esc(s.label)}</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
           <div class="nav-sub" ${open ? '' : 'hidden'}>${s.pages.filter(([k]) => k !== 'settings' || Sync.canManage()).map(([k, l]) => { const on = rt.pid === pid && rt.page === k; return `<a href="#${pid}/${k}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''} title="${esc(l)} ${P.name}">${icon(k)}<span>${esc(l)}</span></a>`; }).join('')}</div>`;
       }).join('')}</div>`;
@@ -2476,7 +2512,9 @@ function topbar(P, title, withPicker) {
     right = `<div class="picker viewpick"><select id="view-type" aria-label="Type de période">${[['week','Semaine'],['month','Mois'],['custom','Plage perso.'],['import','Import précis']].map(([k, l]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${l}</option>`).join('')}</select>${pick}</div>
       ${view.period ? `<button class="btn" id="export-btn" type="button">${icon('download')}Exporter en CSV</button>` : ''}`;
   }
-  return `<div class="top"><h1>${pbadge(P, true)}<span>${esc(title)} <span class="plat">${CHAT_NAME[P.id] || P.name}</span></span></h1>${right}</div>`;
+  const rt = route(), tool = (k, l, t) => `<a href="#${P.id}/${k}" class="btn ghost small-btn${rt.page === k ? ' on' : ''}" title="${esc(t)}">${l}</a>`;
+  const tools = `<div class="an-tools">${tool('import', '⬆️ Importer', 'Importer les chiffres de la semaine (MyPulse)')}${Sync.canManage() ? tool('settings', '⚙️ Paramètres', 'Barème, objectifs et lettres') : ''}</div>`;
+  return `<div class="top"><h1>${pbadge(P, true)}<span>${esc(title)} <span class="plat">${CHAT_NAME[P.id] || P.name}</span></span></h1>${tools}${right}</div>`;
 }
 function bindTopbar(P) {
   const setV = v => { ui.view[P.id] = v; saveUI(); render(); };
@@ -2533,8 +2571,7 @@ function render() {
   if (rt.page === 'coaching') { renderCoaching(main); return; }
   if (rt.page === 'org') { renderOrg(main); return; }
   if (rt.page === 'asv') renderASV(main, P, rt.sub);
-  else if (rt.page === 'dashboard') renderDashboard(main, P);
-  else if (rt.page === 'chatters') rt.chatter != null ? renderDetail(main, P, rt.chatter) : renderChatters(main, P);
+  else if (rt.page === 'chatters') rt.chatter != null ? renderDetail(main, P, rt.chatter) : renderDashboard(main, P);
   else if (rt.page === 'analytics') renderAnalytics(main, P);
   else if (rt.page === 'history') renderHistory(main, P);
   else if (rt.page === 'import') renderImport(main, P);
@@ -2664,8 +2701,8 @@ function gradeLegend(P, s) {
 /* ---------- Tableau de bord ---------- */
 function renderDashboard(main, P) {
   const view = currentView(P.id);
-  if (!view) { main.innerHTML = emptyState(P, 'Tableau de bord'); return; }
-  if (!view.period) { main.innerHTML = topbar(P, 'Tableau de bord', true) + noDataPanel(P, view); return; }
+  if (!view) { main.innerHTML = emptyState(P, 'Chatteurs'); return; }
+  if (!view.period) { main.innerHTML = topbar(P, 'Chatteurs', true) + noDataPanel(P, view); return; }
   const p = view.period;
   const res = store.resultsFor(p), s = res.settings || allSettings[P.id], st = res.stats;
   const statCell = ([agg, key, label]) => {
@@ -2674,7 +2711,7 @@ function renderDashboard(main, P) {
     const capNote = s.caps.enabled && s.caps.kpi === key ? `Critique sous ${pct(s.caps.criticalBelow)}` : 'Moyenne des chatters';
     return `<div class="stat"><div class="k">${esc(label)}</div><div class="v">${fmtK(P, k, st.avg[key])}</div><div class="d">${capNote}</div></div>`;
   };
-  main.innerHTML = topbar(P, 'Tableau de bord', true) + `<div class="stack">
+  main.innerHTML = topbar(P, 'Chatteurs', true) + `<div class="stack">
     ${gradeLegend(P, s)}
     <section class="hero">
       <div>
@@ -2686,7 +2723,7 @@ function renderDashboard(main, P) {
     <section class="stats">
       <div class="stat"><div class="k">Chatters</div><div class="v">${st.count}</div><div class="d">${isGeneral(P) ? (() => { const c = {of: 0, mym: 0}; res.results.forEach(r => { const pl = chatPlat(r); if (pl === 'of' || pl === 'both') c.of++; if (pl === 'mym' || pl === 'both') c.mym++; }); return `${c.of} OF · ${c.mym} MYM · ${st.grades.N} nouveau${st.grades.N > 1 ? 'x' : ''}`; })() : `${st.grades.N} nouveau${st.grades.N > 1 ? 'x' : ''}`}</div></div>
       <div class="stat"><div class="k">Urgents (E)</div><div class="v" style="color:${st.grades.E ? 'var(--red)' : 'inherit'}">${st.grades.E}</div><div class="d">${st.grades.S + st.grades.A} en A ou S</div></div>
-      ${P.dashStats.map(statCell).join('')}
+      <a class="stat an-link" href="#${P.id}/analytics"><div class="k">CA, conversion, évolution…</div><div class="v" style="font-size:18px">Analyse d’équipe →</div><div class="d">Comparaison avec le mois ou la semaine d’avant</div></a>
     </section>
     <section class="panel"><h2>${isGeneral(P) ? 'Classement général de l’agence' : 'Classement de l’équipe'}</h2><p class="hint">Les ${st.count} chatters${isGeneral(P) ? ' OF et MYM, avec leur pastille (filtre « OF + MYM » pour n’afficher qu’une plateforme)' : ''}, classés par lettre, puis par note (unlock, golden et CA). Cliquez sur une ligne pour voir sa fiche : chiffres, palier suivant et consignes.</p>${rankingHTML(P, 'dash')}</section>
   </div>`;
@@ -2844,19 +2881,159 @@ function kpiTarget(P, k, s, targets) {
   const top = sorted.filter(b => b[1] === maxPts)[0];
   return {v: top[0], note:'seuil du score maximum', meets: v => v >= top[0] - 1e-9, sign:''};
 }
+/* ---------- Analyse d'équipe : un mois (ou une semaine) comparé au précédent, en couleurs ---------- */
+// Les imports sont hebdomadaires (lundi → dimanche). Une semaine compte dans le mois de son jeudi (comme les semaines ISO) :
+// la semaine du 30/11 au 06/12 est une semaine de décembre.
+const TEAM_METRICS = [
+  {key:'ca', label:'CA de l’agence', kind:'money', sum:true, hint:'€ et $ additionnés'},
+  {key:'conv', label:'Taux de conversion global', kind:'pct', hint:'PPV vendus ÷ PPV proposés'},
+  {key:'golden', label:'Golden Ratio', kind:'pct', hint:'moyenne pondérée par les PPV proposés'},
+  {key:'react', label:'Temps de réponse moyen', kind:'sec', lower:true, hint:'plus bas = mieux'},
+  {key:'caPer', label:'CA par chatteur et par semaine', kind:'money'},
+  {key:'score', label:'Note moyenne', kind:'num', hint:'sur 100'},
+  {key:'top', label:'Chatteurs en S ou A', kind:'share', hint:'part de l’équipe'},
+  {key:'weak', label:'Chatteurs en D ou E', kind:'share', lower:true, hint:'part de l’équipe'},
+  {key:'ppv', label:'CA PPV', kind:'money', sum:true},
+  {key:'tips', label:'CA Tips', kind:'money', sum:true},
+  {key:'proposed', label:'PPV proposés', kind:'count', sum:true},
+  {key:'n', label:'Chatteurs notés', kind:'count', neutral:true}
+];
+function teamBuckets(P, mode) {
+  const by = new Map();
+  for (const p of chronoPeriods(P.id)) {
+    if (!p.start || !p.end || p.end > addDaysIso(mondayOf(p.start), 6)) continue;   // seulement les imports d'une semaine
+    const mon = mondayOf(p.start), key = mode === 'week' ? mon : addDaysIso(mon, 3).slice(0, 7);
+    (by.get(key) || by.set(key, []).get(key)).push(p);
+  }
+  return [...by.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, list]) => {
+    const start = list.reduce((m, p) => p.start < m ? p.start : m, list[0].start), end = list.reduce((m, p) => p.end > m ? p.end : m, list[0].end);
+    const name = mode === 'week' ? weekLabel(key) : monthName(key);
+    const period = list.length === 1 ? list[0] : RCA.combinePeriods(P.id, list, {id: `team:${mode}:${key}`, name, start, end});
+    return {key, name, short: mode === 'week' ? `S${isoWeek(key)}` : new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, 1).toLocaleDateString('fr-FR', {month: 'short', year: '2-digit'}), weeks: new Set(list.map(p => mondayOf(p.start))).size, period, start, end};
+  });
+}
+function teamStats(P, b, seg) {
+  if (!b) return null;
+  const res = store.resultsFor(b.period); if (!res) return null;
+  const rs = res.results.filter(r => seg === 'all' || chatPlat(r) === seg || chatPlat(r) === 'both');
+  const S = (f, list = rs) => list.reduce((t, r) => t + (Number.isFinite(f(r)) ? f(r) : 0), 0);
+  const wav = (k, ok = v => v != null) => { const l = rs.filter(r => ok(r.row[k]) && r.row.proposed > 0); const w = S(r => r.row.proposed, l); return w > 0 ? S(r => r.row[k] * r.row.proposed, l) / w : null; };
+  const n = rs.length; if (!n) return {n: 0, rs, res};
+  const prop = S(r => r.row.proposed), sold = S(r => r.row.sold), ca = S(r => r.row.total);
+  const g = x => rs.filter(r => x.includes(r.grade)).length;
+  const convs = rs.map(r => r.row.conv).filter(v => v != null);
+  return {rs, res, n, ca, ppv: S(r => r.row.ppv), tips: S(r => r.row.tips), proposed: prop,
+    conv: prop > 0 && rs.some(r => r.row.sold != null) ? sold / prop * 100 : convs.length ? convs.reduce((a, v) => a + v, 0) / convs.length : null,
+    golden: wav('golden'), react: wav('react', v => v > 0), caPer: ca / n / Math.max(1, b.weeks),
+    score: S(r => r.final) / n, top: g(['S', 'A']) / n * 100, weak: g(['D', 'E']) / n * 100,
+    grades: Object.fromEntries(GRADE_ORDER.map(x => [x, g([x])]))};
+}
+function teamFmt(P, m, v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  if (m.kind === 'money') return moneyP(P, v, 0);
+  if (m.kind === 'pct' || m.kind === 'share') return nf(v, 1, 1) + ' %';
+  if (m.kind === 'sec') return fmtDur(v);
+  if (m.kind === 'num') return nf(v, 1, 1);
+  return nf(v, 0, 0);
+}
+// Écart : en points pour les pourcentages, en % sinon ; les totaux sont comparés par semaine quand le nombre de semaines diffère
+function teamDelta(m, cur, prev, wc, wp) {
+  let a = cur[m.key], b = prev && prev[m.key];
+  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (m.sum && wc !== wp) { a /= Math.max(1, wc); b /= Math.max(1, wp); }
+  const pts = m.kind === 'pct' || m.kind === 'share', d = pts ? a - b : b !== 0 ? (a - b) / Math.abs(b) * 100 : null;
+  if (d == null) return null;
+  const flat = Math.abs(d) < (pts ? 0.3 : 2), good = m.lower ? d < 0 : d > 0;
+  const txt = `${d > 0 ? '+' : d < 0 ? '−' : ''}${nf(Math.abs(d), 1, 1)}${pts ? ' pt' + (Math.abs(d) >= 2 ? 's' : '') : ' %'}`;
+  return {d, txt, cls: flat || m.neutral ? 'flat' : good ? 'up' : 'down', arrow: flat ? '＝' : d > 0 ? '▲' : '▼'};
+}
 function renderAnalytics(main, P) {
-  const view = currentView(P.id);
-  if (!view) { main.innerHTML = emptyState(P, `Analyse d'équipe`); return; }
-  if (!view.period) { main.innerHTML = topbar(P, `Analyse d'équipe`, true) + noDataPanel(P, view); return; }
-  const p = view.period;
-  const res = store.resultsFor(p), s = res.settings || allSettings[P.id], st = res.stats;
+  if (!platformPeriods(P.id).length) { main.innerHTML = emptyState(P, `Analyse d'équipe`); return; }
+  const T = ui.team ||= {};
+  const mode = T.mode === 'week' ? 'week' : 'month', seg = ['of', 'mym'].includes(T.seg) ? T.seg : 'all';
+  const B = teamBuckets(P, mode);
+  if (!B.length) { main.innerHTML = topbar(P, `Analyse d'équipe`, false) + `<div class="panel empty"><h2 style="font-size:18px">Aucun import d’une semaine</h2><p class="hint">L’analyse d’équipe compare des semaines complètes (lundi → dimanche).</p></div>`; return; }
+  let bi = B.findIndex(b => b.key === T[mode]); if (bi < 0) bi = 0;
+  const cur = B[bi], prev = B[bi + 1] || null, C = teamStats(P, cur, seg), PV = teamStats(P, prev, seg);
+  const metric = TEAM_METRICS.find(m => m.key === T.metric) || TEAM_METRICS[1];
+  const nowKey = mode === 'week' ? mondayOf(isoOf(new Date())) : addDaysIso(mondayOf(isoOf(new Date())), 3).slice(0, 7);
+  const partial = mode === 'month' && (cur.key >= nowKey.slice(0, 7) || cur.weeks < 4);
+  const unit = mode === 'week' ? 'semaine' : 'mois', prevTxt = prev ? (mode === 'week' ? `S${isoWeek(prev.key)}` : monthName(prev.key).toLowerCase()) : '';
+  const card = m => {
+    const dl = PV && PV.n ? teamDelta(m, C, PV, cur.weeks, prev.weeks) : null;
+    return `<button type="button" class="tk ${dl ? 'tk-' + dl.cls : ''}${metric.key === m.key ? ' on' : ''}" data-tk="${m.key}" title="Voir l’évolution">
+      <small>${esc(m.label)}</small><b>${teamFmt(P, m, C[m.key])}</b>
+      ${dl ? `<span class="tk-d">${dl.arrow} ${esc(dl.txt)}${m.sum && cur.weeks !== prev.weeks ? ' <i>par semaine</i>' : ''}</span>` : '<span class="tk-d tk-na">pas de comparaison</span>'}
+      <em>${prev && PV && PV.n ? `${esc(prevTxt)} : ${teamFmt(P, m, PV[m.key])}` : esc(m.hint || '')}</em></button>`;
+  };
+  // Chatteurs : progression / recul entre les deux périodes
+  let movers = {up: [], down: [], fresh: 0, out: 0};
+  if (PV && PV.n) {
+    const pm = new Map(PV.rs.map(r => [normName(r.name), r]));
+    const both = C.rs.filter(r => pm.has(normName(r.name))).map(r => { const o = pm.get(normName(r.name)); return {r, o, d: r.final - o.final,
+      dc: r.row.conv != null && o.row.conv != null ? r.row.conv - o.row.conv : null,
+      dca: o.row.total > 0 && r.row.total != null ? ((r.row.total / Math.max(1, cur.weeks)) - (o.row.total / Math.max(1, prev.weeks))) / (o.row.total / Math.max(1, prev.weeks)) * 100 : null}; });
+    movers = {up: both.filter(x => x.d >= 1).sort((a, b) => b.d - a.d).slice(0, 8), down: both.filter(x => x.d <= -1).sort((a, b) => a.d - b.d).slice(0, 8),
+      fresh: C.rs.filter(r => !pm.has(normName(r.name))).length, out: PV.rs.filter(r => !C.rs.some(x => normName(x.name) === normName(r.name))).length, both: both.length,
+      nUp: both.filter(x => x.d >= 1).length, nDown: both.filter(x => x.d <= -1).length};
+  }
+  const sgn = (v, unitTxt, d = 1) => v == null ? '<span class="muted">—</span>' : `<span class="${Math.abs(v) < (unitTxt === ' %' ? 2 : 0.3) ? 'muted' : v > 0 ? 'sc-hi' : 'sc-lo'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(v), d, d)}${unitTxt}</span>`;
+  const mvRow = x => `<tr><td><a href="#${P.id}/chatter/${encodeURIComponent(x.r.name)}"><strong>${esc(x.r.name)}</strong></a></td><td style="white-space:nowrap"><span class="badge ${x.o.grade} g${x.o.grade}">${gradeTxt(x.o.grade)}</span> → <span class="badge ${x.r.grade} g${x.r.grade}">${gradeTxt(x.r.grade)}</span></td><td class="num">${sgn(x.d, '', 1)}</td><td class="num">${sgn(x.dc, ' pt', 1)}</td><td class="num">${sgn(x.dca, ' %', 0)}</td></tr>`;
+  const mvTable = (list, empty) => list.length ? `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Chatteur</th><th>Lettre</th><th class="num">Note</th><th class="num">Conversion</th><th class="num">CA / sem.</th></tr></thead><tbody>${list.map(mvRow).join('')}</tbody></table></div>` : `<p class="hint" style="margin:0">${empty}</p>`;
+  const gmax = Math.max(1, ...GRADE_ORDER.map(g => Math.max(C.grades ? C.grades[g] : 0, PV && PV.grades ? PV.grades[g] : 0)));
+  const segBtn = (k, l) => `<button type="button" class="${seg === k ? 'on' : ''}" data-tseg="${k}">${l}</button>`;
+  main.innerHTML = topbar(P, `Analyse d'équipe`, false) + `<div class="stack">
+    <section class="panel tm-bar">
+      <div class="ptopt" style="margin:0">${[['month', 'Par mois'], ['week', 'Par semaine']].map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-tmode="${k}">${l}</button>`).join('')}</div>
+      <div class="picker viewpick" style="margin:0"><button class="btn ghost small-btn" type="button" data-tstep="1" ${bi >= B.length - 1 ? 'disabled' : ''} aria-label="${unit} précédent(e)">‹</button>
+        <select id="tm-sel" aria-label="Période analysée">${B.map(b => `<option value="${b.key}" ${b.key === cur.key ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+        <button class="btn ghost small-btn" type="button" data-tstep="-1" ${bi === 0 ? 'disabled' : ''} aria-label="${unit} suivant(e)">›</button></div>
+      <div class="ptopt" style="margin:0 0 0 auto">${segBtn('all', 'Toute l’agence')}${segBtn('of', 'OnlyFans')}${segBtn('mym', 'MYM')}</div>
+    </section>
+    <section class="tm-head"><div><div class="tm-t">${esc(cur.name)}${partial ? ' <span class="tm-live">en cours</span>' : ''}</div>
+      <div class="hint" style="margin:2px 0 0">${esc(fmtRange(cur.start, cur.end))} · ${plural(cur.weeks, 'semaine importée', 'semaines importées')} · ${plural(C.n, 'chatteur noté', 'chatteurs notés')}${prev ? ` · comparé à <b>${esc(prev.name)}</b> (${plural(prev.weeks, 'semaine', 'semaines')})` : ' · pas de période précédente à comparer'}${prev && cur.weeks !== prev.weeks ? '. Les totaux (CA, PPV…) sont comparés par semaine pour rester justes.' : '.'}</div></div>
+      <div class="tm-leg"><span class="tk-up">▲ mieux</span><span class="tk-down">▼ moins bien</span><span class="tk-flat">＝ stable</span></div></section>
+    ${C.n ? `<section class="tk-grid">${TEAM_METRICS.map(card).join('')}</section>
+    <section class="panel"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Évolution · ${esc(metric.label)}</h2><span class="hint">${metric.sum && mode === 'month' ? 'moyenne par semaine de chaque mois, ' : ''}12 derniers ${mode === 'week' ? 'semaines' : 'mois'} · vert : mieux que la période d’avant, rouge : moins bien · cliquez une carte au-dessus pour changer d’indicateur</span></div>
+      <div class="chart-box" id="tm-box" style="height:260px"><canvas id="tm-chart"></canvas></div></section>
+    <div class="grid2">
+      <section class="panel"><h2>🚀 En progression <span class="sub">${movers.nUp || 0}</span></h2><p class="hint">Note en hausse d’au moins 1 point par rapport à ${esc(prevTxt || 'la période d’avant')}.</p>${prev ? mvTable(movers.up, 'Personne n’a progressé d’au moins 1 point.') : '<p class="hint">Pas de période précédente.</p>'}</section>
+      <section class="panel"><h2>📉 En recul <span class="sub">${movers.nDown || 0}</span></h2><p class="hint">Note en baisse d’au moins 1 point. À regarder en priorité au coaching.</p>${prev ? mvTable(movers.down, 'Personne n’a reculé d’au moins 1 point.') : '<p class="hint">Pas de période précédente.</p>'}</section>
+    </div>
+    <section class="panel"><h2>Répartition des lettres</h2><p class="hint">Nombre de chatteurs par lettre${prev ? ` : barre pleine = ${esc(cur.name.toLowerCase())}, barre claire = ${esc(prev.name.toLowerCase())}` : ''}.${prev ? ` ${plural(movers.both || 0, 'chatteur présent', 'chatteurs présents')} sur les deux périodes, ${plural(movers.fresh || 0, 'nouveau', 'nouveaux')}, ${plural(movers.out || 0, 'absent cette fois', 'absents cette fois')}.` : ''}</p>
+      <div class="tm-grades">${GRADE_ORDER.map(g => { const a = C.grades[g], b = PV && PV.grades ? PV.grades[g] : null, d = b == null ? null : a - b, good = ['S', 'A', 'B'].includes(g) ? d > 0 : ['D', 'E'].includes(g) ? d < 0 : null;
+        return `<div class="tm-g"><span class="badge ${g} g${g}">${gradeTxt(g)}</span><div class="tm-gb"><i style="width:${a / gmax * 100}%" class="g${g}"></i>${b != null ? `<i class="prev" style="width:${b / gmax * 100}%"></i>` : ''}</div><b>${a}</b>${d != null ? `<span class="${!d || good == null ? 'muted' : good ? 'sc-hi' : 'sc-lo'}">${d > 0 ? '+' : d < 0 ? '−' : '＝'}${d ? Math.abs(d) : ''}</span>` : ''}</div>`; }).join('')}</div></section>
+    <details class="panel"><summary style="cursor:pointer;font-weight:700">Objectifs du barème : où l’équipe est sous l’objectif (${esc(cur.name)})</summary><div style="margin-top:12px">${analyticsObjHTML(P, C.res)}</div></details>`
+    : `<div class="panel empty"><h2 style="font-size:18px">Aucun chatteur ${seg === 'of' ? 'OnlyFans' : seg === 'mym' ? 'MYM' : ''} sur cette période</h2></div>`}
+  </div>`;
+  const set = o => { Object.assign(T, o); saveUI(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  main.querySelectorAll('[data-tmode]').forEach(b => b.addEventListener('click', () => set({mode: b.dataset.tmode})));
+  main.querySelectorAll('[data-tseg]').forEach(b => b.addEventListener('click', () => set({seg: b.dataset.tseg})));
+  main.querySelectorAll('[data-tk]').forEach(b => b.addEventListener('click', () => set({metric: b.dataset.tk})));
+  main.querySelectorAll('[data-tstep]').forEach(b => b.addEventListener('click', () => { const nb = B[bi + +b.dataset.tstep]; if (nb) set({[mode]: nb.key}); }));
+  main.querySelector('#tm-sel')?.addEventListener('change', e => set({[mode]: e.target.value}));
+  if (!C.n) return;
+  // Graphique : 12 dernières périodes, barre verte si mieux que la précédente, rouge si moins bien
+  const hist = B.slice(0, 12).reverse().map(b => { const st = teamStats(P, b, seg); let v = st && st.n ? st[metric.key] : null; if (v != null && metric.sum && mode === 'month') v /= Math.max(1, b.weeks); return {b, v}; });
+  const colors = hist.map((h, i) => { const p0 = hist[i - 1]; if (h.v == null || !p0 || p0.v == null) return '#6b6390'; const d = h.v - p0.v, flat = Math.abs(d) < Math.abs(p0.v) * 0.01 + 1e-9; return flat ? '#8b85a8' : (metric.lower ? d < 0 : d > 0) ? '#45D08F' : '#F0605E'; });
+  const cv = document.getElementById('tm-chart');
+  if (cv && chartsReady('tm-box')) {
+    charts.push(new Chart(cv, {type: 'bar', data: {labels: hist.map(h => h.b.short), datasets: [{data: hist.map(h => h.v == null ? null : Math.round(h.v * 100) / 100), backgroundColor: colors.map((c, i) => hist[i].b.key === cur.key ? c : c + 'B0'), borderColor: hist.map(h => h.b.key === cur.key ? '#ffffff' : 'transparent'), borderWidth: 2, borderRadius: 6, maxBarThickness: 46}]},
+      options: {responsive: true, maintainAspectRatio: false, animation: false, locale: 'fr-FR', onClick: (e, els) => { if (els[0]) set({[mode]: hist[els[0].index].b.key}); },
+        plugins: {legend: {display: false}, tooltip: {callbacks: {title: it => hist[it[0].dataIndex].b.name, label: ctx => `${metric.label} : ${teamFmt(P, metric, hist[ctx.dataIndex].v)}${metric.sum && mode === 'month' ? ' par semaine' : ''}`}}},
+        scales: {y: {beginAtZero: true, ticks: {callback: v => teamFmt(P, metric, v)}}, x: {grid: {display: false}}}}}));
+  }
+}
+function analyticsObjHTML(P, res) {
+  const p = {name: 'cette période'};
+  const s = res.settings || allSettings[P.id], st = res.stats;
   const rows = P.scored.map(k => {
     const t = kpiTarget(P, k, s, res.targets);
     const meeting = res.results.filter(r => r.row[k.key] != null && t.meets(r.row[k.key])).length;
     return {k, t, avg: st.avg[k.key], avgScore: st.avgScores[k.key], meeting, below: st.avg[k.key] == null || !t.meets(st.avg[k.key])};
   });
   const below = rows.filter(r => r.below);
-  main.innerHTML = topbar(P, `Analyse d'équipe`, true) + `<div class="stack">
+  return `<div class="stack">
     <section class="stats stats-auto">
       <div class="stat"><div class="k">Score moyen</div><div class="v ${scClass(st.avgScore)}">${num(st.avgScore)}</div></div>
       ${(() => { const ms = res.results.map(r => monetOf(P, r.row)).filter(Boolean); return ms.length ? `<div class="stat"><div class="k">Monétisation / 100 msg (moyenne)</div><div class="v">${nf(ms.reduce((t, m) => t + m.val, 0) / ms.length, 0, 2)}</div></div>` : ''; })()}
@@ -2873,13 +3050,7 @@ function renderAnalytics(main, P) {
       ${rows.map(r => `<tr><td><strong>${r.k.label}</strong></td><td class="num">${nf(s.weights[r.k.key], 0, 2)} %</td><td class="num">${fmtK(P, r.k, r.avg)}</td><td class="num">${r.t.sign}${fmtK(P, r.k, r.t.v)}</td><td class="num ${scClass(r.avgScore)}">${num(r.avgScore)}</td><td class="num">${r.meeting} / ${st.count}</td><td>${r.below ? statusPill(r.avgScore < 50 ? 'Critical' : 'Warning') : `<span class="pill Strong">Atteint</span>`}</td></tr>`).join('')}
       </tbody></table></div>
     </section>
-    <div class="grid2">
-      <section class="panel"><h2>Score moyen par KPI</h2><div class="chart-box tall" id="kpi-box"><canvas id="kpi-chart"></canvas></div></section>
-      <section class="panel"><h2>Répartition des grades</h2><div class="chart-box tall" id="grade-box"><canvas id="grade-chart"></canvas></div></section>
-    </div>
   </div>`;
-  barChart('kpi-chart', P.scored.map(k => k.label), P.scored.map(k => RCA.r1(st.avgScores[k.key])), P.scored.map(k => st.avgScores[k.key] >= 80 ? '#45D08F' : st.avgScores[k.key] >= 50 ? '#F2A43C' : '#F0605E'), {min:0, max:100});
-  barChart('grade-chart', GRADE_ORDER.map(g => g === 'N' ? 'Nouveaux' : 'Lettre ' + g), GRADE_ORDER.map(g => st.grades[g]), ['#EE5B45','#45D08F','#A08CFF','#F2A43C','#fb923c','#F0605E','#38bdf8']);
 }
 
 /* ---------- Historique ---------- */
@@ -10163,7 +10334,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612091;
+  const APP_BUILD = 202612092;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {

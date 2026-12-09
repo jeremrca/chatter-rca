@@ -31,7 +31,7 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
 
 1. **Langue** : toute l'interface est en **français** (vouvoiement côté propriétaire, tutoiement jamais dans l'UI). Apostrophes et guillemets typographiques dans les textes affichés (’ « »), apostrophes droites dans le code.
 2. **Garder le style existant** : thème sombre Redes, variables CSS existantes, classes existantes (`panel`, `btn`, `pill`, `qpt`, `ptopt`…). Ne pas introduire de framework.
-3. **Ne rien casser** : après chaque modification, ouvrir le site en local et parcourir toutes les pages (`#of/dashboard`, `#of/chatters`, `#of/import`, `#mym/dashboard`, `#mym/import`, `#of/asv`, `#of/planning`, `#of/suivi`, `#of/cams`, `#of/coaching`, `#of/partage`) : aucune erreur en console, « Auto-test : 20/20 réussis » en bas du menu.
+3. **Ne rien casser** : après chaque modification, ouvrir le site en local et parcourir toutes les pages (`#mym/chatters`, `#mym/analytics`, `#mym/import`, `#of/asv`, `#of/planning`, `#of/suivi`, `#of/cams`, `#of/coaching`, `#of/partage`) : aucune erreur en console, « Auto-test : 20/20 réussis » en bas du menu.
    Vérifier la syntaxe JS avant de pousser : extraire les deux blocs `<script>` et lancer `node --check`.
 4. **SQL : toujours montrer le script au propriétaire et attendre son accord avant de l'exécuter.**
    - Jamais de `drop table`, `truncate`, `delete` sur `app_state`, ni de modification de RLS qui élargirait les droits, sans demande explicite.
@@ -46,7 +46,8 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
 
 ## Repères dans le code (rechercher ces noms)
 
-- Notation : `PLATFORMS`, `scoreChatter`, `computePeriod`, `combinePeriods`, `renderDashboard`, `renderImport`.
+- Notation : `PLATFORMS`, `scoreChatter`, `computePeriod`, `combinePeriods`, `renderDashboard` (page Chatteurs), `renderAnalytics` (Analyse d'équipe : `teamBuckets`, `teamStats`, `TEAM_METRICS`), `renderImport`.
+  Depuis le 09/12/2026, l'analyse ne passe que par l'espace Agence (`#mym/…`) ; les anciennes adresses `#of/dashboard`… y mènent (archives Infloww gardées en base, hors menu).
 - ASV : `RCA.ASV`, `renderASV`.
 - Planning : `renderPlanning`, `editCell`, `planModelsMap`, `supPlanHTML`, `supAssignHTML`, `absReqHTML`, `planBilanHTML`, `planXlsxParse`.
 - Primes & pénalités : `renderSuivi`, `suiviEdit`. Cams / customs : `renderCams`, `camEdit`, `camLevel`.
