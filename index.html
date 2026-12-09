@@ -605,7 +605,22 @@ input[type=email],input[type=password]{background:var(--bg);border:1px solid var
 .offwrap{display:inline-flex;align-items:center;gap:4px}
 .offtag{font-size:9.5px;font-weight:800;color:#1c1203;background:#f59e0b;border-radius:4px;padding:0 4px;line-height:14px}
 .pc.offc{text-decoration:underline dotted #f59e0b}
-.ptopt{display:flex;gap:6px;margin-bottom:14px}
+.ptopt{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.pgroup{display:flex;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.pgroup button{display:flex;align-items:center;gap:12px;padding:10px 18px 10px 12px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;text-align:left;min-width:240px}
+.pgroup button b{display:block;font-size:15.5px;color:inherit}
+.pgroup button small{display:block;font-size:11.5px;font-weight:500;opacity:.8;margin-top:1px}
+.pgroup .pg-i{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--bg);font-size:19px;flex:0 0 auto}
+.pgroup button.on{color:var(--text);border-color:var(--ember);background:linear-gradient(90deg,rgba(224,51,106,.18),rgba(91,63,208,.14));box-shadow:0 0 0 1px rgba(224,51,106,.25),0 8px 24px -12px rgba(224,51,106,.55)}
+.pgroup button:not(.on):hover{color:var(--text);border-color:var(--ember)}
+.stop-motif{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid currentColor}
+.stop-motif.renvoi{color:#f87171}.stop-motif.demission{color:#fbbf24}.stop-motif.abandon{color:#c084fc}
+.stop-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.stop-kpi{border:1px solid var(--line);border-radius:var(--r-md);padding:8px 14px;background:var(--bg);min-width:120px}
+.stop-kpi b{display:block;font-size:22px}
+.stop-kpi small{color:var(--muted);font-size:12px}
+tr.stop-undone td{opacity:.5}
+tr.stop-undone td:first-child{text-decoration:line-through}
 .ptopt button{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:700;cursor:pointer}
 .ptopt button.on{color:var(--text);border-color:var(--ember);background:linear-gradient(90deg,rgba(224,51,106,.16),rgba(91,63,208,.12))}
 .offbar{padding:12px 16px}
@@ -1385,13 +1400,15 @@ const RCA = (() => {
     return h ? {...s, ...h, history: undefined} : s;
   }
   // opts.joinedOf(nom) : date d'arrivée dans l'agence (AAAA-MM-JJ) ou null, pour la règle NOUVEAU
+  // opts.hidden(nom) : true pour un chatteur sorti de l'agence (stop / démission) : retiré des notes et classements
   function computePeriod(period, s0, opts = {}) {
     const P = PLATFORMS[period.platform || 'of'], s = settingsAt(s0, period.start);
     const days = periodDays(period), factor = days / 7;
     const sc = factor === 1 ? s : {...s, targets: Object.fromEntries(Object.entries(s.targets).map(([k, v]) => [k, v * factor]))};
     const caObj = PAL_CA_WEEK * days / 7;   // objectif de CA ajusté à la durée (2 000 € sur 14 jours)
     const newCut = period.end ? new Date(utcDay(period.end) - (PAL_NEW_DAYS - 1) * 86400000).toISOString().slice(0, 10) : null;
-    const results = period.rows.map(r => { let j = null; try { j = opts.joinedOf ? opts.joinedOf(r.name) : null; } catch {}
+    const rows0 = opts.hidden ? period.rows.filter(r => { try { return !opts.hidden(r.name); } catch { return true; } }) : period.rows;
+    const results = rows0.map(r => { let j = null; try { j = opts.joinedOf ? opts.joinedOf(r.name) : null; } catch {}
       return scoreChatter(r, P, sc, {isNew: !!(j && newCut && j >= newCut && j <= period.end), caObj}); });
     // Classement : par lettre, puis par note
     const gi = r => GRADE_ORDER.indexOf(r.grade);
@@ -2482,6 +2499,7 @@ function destroyCharts() { charts.forEach(c => { try { c.destroy(); } catch {} }
 
 function render() {
   scoringMigrate2611();
+  try { goneSync(); } catch {}
   destroyCharts();
   const rt = route(), P = PLATFORMS[rt.pid];
   renderNav(rt);
@@ -2869,7 +2887,7 @@ const SERIES_COLORS = ['#45D08F','#5B3FD0','#A08CFF','#F2A43C','#F7A034','#E0336
 function renderHistory(main, P) {
   const periods = chronoPeriods(P.id);
   if (!periods.length) { main.innerHTML = emptyState(P, 'Historique'); return; }
-  const names = [...new Set(periods.flatMap(p => p.rows.map(r => r.name)))].sort((a,b) => a.localeCompare(b, 'fr'));
+  const names = [...new Set(periods.flatMap(p => p.rows.map(r => r.name)))].filter(n => !goneNow(n)).sort((a,b) => a.localeCompare(b, 'fr'));
   const TEAM = '__team__';
   let sel = ui.historyName[P.id];
   if (!sel || (sel !== TEAM && !names.includes(sel))) sel = ui.historyName[P.id] = names[0] || TEAM;
@@ -4091,6 +4109,23 @@ function joinedOf(name) {
   return joinedIdx.map.get(joinedIdx.R.key(String(name || '').replace(/\s+(mym|of)$/i, '').trim())) || null;
 }
 store.opts.joinedOf = n => { try { return joinedOf(n); } catch { return null; } };
+/* ---------- Chatteurs sortis de l'agence (stop, démission, « A quitté l'agence ») ---------- */
+// Sorti = fiche planState.ignored avec une date de départ passée ou du jour : retiré des notes, classements, listes de noms.
+const goneIdx = {stamp: null, keys: new Set()};
+function goneSync() {
+  const ig = planState.ignored || {}, today = isoOf(new Date());
+  const keys = Object.entries(ig).filter(([, g]) => g && g.left && g.left <= today).map(([k]) => k).sort();
+  const stamp = keys.join(',');
+  if (stamp !== goneIdx.stamp) { if (goneIdx.stamp !== null) store.invalidate(); goneIdx.stamp = stamp; goneIdx.keys = new Set(keys); }
+  return goneIdx.keys;
+}
+function goneNow(name) {
+  const keys = goneSync(); if (!keys.size) return false;
+  const k = rosterKey(String(name || '').replace(/\s+(mym|of)$/i, '')); if (!k) return false;
+  if (keys.has(k)) return true;
+  try { return keys.has(nameRes().key(String(name || '').replace(/\s+(mym|of)$/i, ''))); } catch { return false; }
+}
+store.opts.hidden = n => goneNow(n);
 function sameKey(a, b, R = nameRes()) {
   if (!a || !b) return false; if (a === b) return true;
   const ra = R.res(a), rb = R.res(b); if (ra === rb) return true;
@@ -4142,6 +4177,18 @@ function leaveScan(k, from, apply) {
   }
   return n;
 }
+// Départ définitif à partir de « from » : shifts à venir enlevés, retiré de la liste Jours OFF, du rappel et du suivi.
+// Renvoie le nombre de shifts enlevés. extra : champs ajoutés à la fiche (ex. {stop: id}).
+function chatterGoLeft(name, k, from, extra = {}) {
+  const inList = Object.entries(planState.dayoff || {}).find(([, o]) => rosterKey(o.name) === k);
+  const n = leaveScan(k, from, true);
+  (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local', left: from, ...(inList ? {off: inList[1]} : {}), ...extra};
+  if (inList) delete planState.dayoff[inList[0]];
+  savePlan();
+  if (!(coachState.ignore || {})[k]) { (coachState.ignore ||= {})[k] = {name, at: Date.now(), why: 'left', plan: 1}; saveCoach(); }
+  if (coachState.global && coachState.global[k]) { delete coachState.global[k]; saveCoach(); }   // retiré du suivi global de son superviseur
+  return n;
+}
 function chatterLeave(name, k, origin) {
   const today = isoOf(new Date()), inList = Object.entries(planState.dayoff || {}).find(([, o]) => rosterKey(o.name) === k);
   const bg = document.createElement('div'); bg.className = 'modal-bg';
@@ -4164,12 +4211,7 @@ function chatterLeave(name, k, origin) {
     const mode = bg.querySelector('input[name="lv"]:checked').value;
     if (mode === 'list') { if (inList) delete planState.dayoff[inList[0]]; savePlan(); if (coachState.global && coachState.global[k] && !leaveScan(k, today, false)) { delete coachState.global[k]; saveCoach(); } bg.remove(); toast(`${name} retiré(e) de la liste Jours OFF.`); return render(); }
     if (mode === 'mute') { (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local'}; savePlan(); bg.remove(); toast(`${name} n’est plus rappelé(e). Réactivable dans l’onglet Jours OFF.`); return render(); }
-    const from = bg.querySelector('#lv-from').value || today, n = leaveScan(k, from, true);
-    (planState.ignored ||= {})[k] = {name, at: Date.now(), by: who(Sync.email()) || 'local', left: from, ...(inList ? {off: inList[1]} : {})};
-    if (inList) delete planState.dayoff[inList[0]];
-    savePlan();
-    if (!(coachState.ignore || {})[k]) { (coachState.ignore ||= {})[k] = {name, at: Date.now(), why: 'left', plan: 1}; saveCoach(); }
-    if (coachState.global && coachState.global[k]) { delete coachState.global[k]; saveCoach(); }   // retiré du suivi global de son superviseur
+    const from = bg.querySelector('#lv-from').value || today, n = chatterGoLeft(name, k, from);
     bg.remove(); toast(`${name} supprimé(e) du planning${n ? ` · ${plural(n, 'shift enlevé', 'shifts enlevés')}` : ''}.`); render();
   });
   bg.querySelector('[data-a="1"]').focus();
@@ -4178,7 +4220,9 @@ function chatterLeave(name, k, origin) {
 function chatterBack(k) {
   const g = (planState.ignored || {})[k]; if (!g) return;
   if (g.off && !Object.values(planState.dayoff || {}).some(o => rosterKey(o.name) === k)) dayOff()[offKey(g.off.name || g.name)] = g.off;
-  delete planState.ignored[k]; savePlan();
+  delete planState.ignored[k];
+  const st = g.stop && (planState.stops || {})[g.stop]; if (st && !st.undone) st.undone = {by: who(Sync.email()) || 'local', at: Date.now()};   // stop annulé depuis la liste Jours OFF
+  savePlan();
   const c = (coachState.ignore || {})[k]; if (c && c.plan) { delete coachState.ignore[k]; saveCoach(); }
 }
 function offOn(name, d) { if (!planState.dayoff) return false; return String(name).split('/').some(x => { const o = planState.dayoff[offKey(x.trim())]; return o && (o.days || []).includes(+d); }); }
@@ -4272,7 +4316,7 @@ function knownChatters() {
   const set = new Map();
   for (const W of Object.values(planState.weeks)) for (const list of Object.values(W.cells || {})) for (const e of list) for (const n of [e.n, ...(e.r ? e.r.split('/') : [])]) { const t = (n || '').trim(); if (t) set.set(normName(t), t); }
   for (const p of store.periods) for (const r of p.rows) if (!set.has(normName(r.name))) set.set(normName(r.name), r.name);
-  return [...set.values()].sort((a, b) => a.localeCompare(b, 'fr'));
+  return [...set.values()].filter(n => !goneNow(n)).sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
 /* ---------- Semaines ---------- */
@@ -4857,7 +4901,7 @@ function renderPlanning(main) {
   const prevExisting = Object.keys(planState.weeks).filter(k => k < wk).sort().pop();
   const hl = newHighlights();
   const q = normName(planUI.q);
-  const tabs = `<div class="ptopt" role="tablist"><button type="button" class="${planUI.tab === 'week' || !planUI.tab ? 'on' : ''}" data-ptab="week">Planning de la semaine</button><button type="button" class="${planUI.tab === 'onb' ? 'on' : ''}" data-ptab="onb">Onboarding ${(() => { const t = isoOf(new Date()), n = onbList().filter(o => o.date >= t && !onbGone(o)).length; return n ? `<span class="sub">${n}</span>` : ''; })()}</button><button type="button" class="${planUI.tab === 'off' ? 'on' : ''}" data-ptab="off">Jours OFF / Base chatters <span class="sub">${Object.keys(planState.dayoff || {}).length || ''}</span></button><button type="button" class="${planUI.tab === 'abs' ? 'on' : ''}" data-ptab="abs">Demandes d'absence ${(() => { const n = absList().filter(r => r.status !== 'no' && (r.to || r.from) >= isoOf(new Date()) && reqLive(r)).length; return n ? `<span class="nbadge">${n}</span>` : ''; })()}</button><button type="button" class="${planUI.tab === 'conges' ? 'on' : ''}" data-ptab="conges">Congés ${(() => { const w = congeWaiting().length; if (w && congeCanDecide()) return `<span class="nbadge" title="${plural(w, 'demande', 'demandes')} à valider">${w}</span>`; const n = congeValid('ch').filter(r => (r.to || r.from) >= isoOf(new Date()) && reqLive(r)).length; return n ? `<span class="sub">${n}</span>` : ''; })()}</button><button type="button" class="${planUI.tab === 'bilan' ? 'on' : ''}" data-ptab="bilan">Bilan absences & retards</button><button type="button" class="${planUI.tab === 'sups' ? 'on' : ''}" data-ptab="sups">Planning superviseurs</button>${persoVisible() ? `<button type="button" class="${planUI.tab === 'perso' ? 'on' : ''}" data-ptab="perso">${persoIsOwner() ? 'Mon planning' : `Planning de ${esc(persoOwnerLabel())}`}</button>` : ''}</div>`;
+  const tabs = planTabsHTML();
   if (planUI.tab === 'onb') {
     main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Onboarding</span></h1></div>` + tabs + onbHTML();
     bindPlanTabs(main); bindOnb(main); return;
@@ -4877,6 +4921,10 @@ function renderPlanning(main) {
   if (planUI.tab === 'sups') {
     main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning des superviseurs</span></h1></div>` + tabs + `<div class="stack" style="margin-bottom:16px">${congesHTML('sup')}${supCalHTML()}</div>` + supPlanHTML() + supAssignHTML();
     bindPlanTabs(main); bindConges(main); bindSupCal(main); bindSupPlan(main); bindFrSup(main); bindSupAssign(main); return;
+  }
+  if (planUI.tab === 'stops') {
+    main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Démissions & stops</span></h1></div>` + tabs + stopsHTML();
+    bindPlanTabs(main); bindStops(main); return;
   }
   if (planUI.tab === 'bilan') {
     main.innerHTML = `<div class="top"><h1><span class="pbadge lg plan" aria-hidden="true">P</span><span>Planning</span></h1>
@@ -5981,6 +6029,130 @@ function congeEdit(kind, id) {
   document.body.appendChild(bg); (form.name || form.sup).focus();
 }
 
+/* ---------- Démissions & stops : sortie d'un chatteur, tracée, et retrait partout dans le site ---------- */
+const STOP_MOTIFS = {renvoi: 'Renvoi', demission: 'Démission', abandon: 'Abandon de poste'};
+const STOP_PF = {mym: 'MYM', of: 'OnlyFans', both: 'MYM et OnlyFans'};
+const stopList = () => Object.entries(planState.stops || {}).map(([id, r]) => ({id, ...r})).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0));
+const stopCanUndo = r => !Sync.connected() || Sync.canDirect() || (r.by && r.by === who(Sync.email()));
+// Chatteurs encore dans l'équipe, avec plateforme et shift devinés (liste Jours OFF + planning des 3 dernières semaines)
+function stopCandidates() {
+  const R = nameResolver(), wk = thisMonday(), roster = teamRoster(wk, R), models = planModelsMap(), info = new Map();
+  for (const w of [addDaysIso(wk, 7), wk, addDaysIso(wk, -7), addDaysIso(wk, -14)]) for (const [ck, list] of Object.entries((planState.weeks[w] || {}).cells || {})) {
+    const [, sh, mid] = ck.split('|'), m = models[mid] || allModels().find(x => x.id === mid) || {};
+    for (const e of list) { const k = R.key(e.n); if (!k) continue; const o = info.get(k) || {pf: {}, sh: {}}; if (m.group) o.pf[m.group] = (o.pf[m.group] || 0) + 1; o.sh[sh] = (o.sh[sh] || 0) + 1; info.set(k, o); }
+  }
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  return [...roster].map(([k, n]) => {
+    const off = Object.values(planState.dayoff || {}).find(o => rosterKey(o.name) === k), o = info.get(k) || {pf: {}, sh: {}};
+    const pfs = top(o.pf), suf = (/\s(mym|of)$/i.exec((off && off.name) || '') || [])[1];
+    const pf = suf ? suf.toLowerCase() : pfs.length > 1 && o.pf[pfs[1]] * 3 >= o.pf[pfs[0]] ? 'both' : pfs[0] || '';
+    const sh = off && Array.isArray(off.shifts) && off.shifts.length ? String(off.shifts[0]) : top(o.sh)[0] || '';
+    return {k, name: n, pf, sh};
+  }).filter(c => !goneNow(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+function stopsHTML() {
+  const list = stopList(), live = list.filter(r => !r.undone), t = isoOf(new Date()), ym = t.slice(0, 7);
+  const month = live.filter(r => (r.date || '').slice(0, 7) === ym), cnt = m => month.filter(r => r.motif === m).length;
+  const q = normName(planUI.stopq || ''), f = planUI.stopf || 'all';
+  const rows = list.filter(r => (f === 'all' || r.motif === f) && (!q || normName(r.name).includes(q)));
+  return `<div class="stack"><section class="panel">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0">Sorties des chatteurs</h2>
+      <button class="btn primary" type="button" id="stop-add" style="margin-left:auto">+ Ajouter une nouvelle sortie</button></div>
+    <p class="hint" style="margin:0 0 12px">Une sortie enregistrée enlève le chatteur de tout le site à partir de la date du stop : ses shifts à venir dans le planning, la liste Jours OFF / Base chatters, le rappel « Reste à planifier », le suivi et le coaching, les listes de noms (pénalités, primes, cams, congés…) et les tableaux de bord, classements et analyses d’équipe. Ses pénalités et primes passées restent enregistrées. Chaque sortie est tracée ici : qui l’a saisie et quand.</p>
+    <div class="stop-kpis">
+      <div class="stop-kpi"><b>${month.length}</b><small>sorties en ${esc(monthLabel(ym).toLowerCase())}</small></div>
+      ${Object.entries(STOP_MOTIFS).map(([k, l]) => `<div class="stop-kpi"><b>${cnt(k)}</b><small><span class="stop-motif ${k}">${l}</span></small></div>`).join('')}
+      <div class="stop-kpi"><b>${live.length}</b><small>sorties au total</small></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <div class="ptopt" style="margin:0">${[['all', 'Toutes'], ...Object.entries(STOP_MOTIFS)].map(([k, l]) => `<button type="button" class="${f === k ? 'on' : ''}" data-stopf="${k}">${l}</button>`).join('')}</div>
+      <input type="search" id="stop-q" placeholder="Rechercher un chatteur" value="${esc(planUI.stopq || '')}" style="margin-left:auto;max-width:240px"></div>
+    ${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Date du stop</th><th>Chatteur</th><th>Plateforme</th><th>Shift</th><th>Motif</th><th>Remarque</th><th title="Shifts enlevés du planning à partir de la date du stop">Shifts retirés</th><th>Saisi par</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="${r.undone ? 'stop-undone' : ''}" data-stopid="${esc(r.id)}" style="cursor:pointer" title="${r.undone ? 'Stop annulé' : 'Modifier'}">
+        <td style="white-space:nowrap"><strong>${esc(fmtDateFr(r.date))}</strong></td>
+        <td><strong>${esc(r.name)}</strong>${r.undone ? ` <span class="sub">annulé le ${esc(new Date(r.undone.at).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'}))}${r.undone.by ? ` par ${esc(r.undone.by)}` : ''}</span>` : ''}</td>
+        <td>${esc(STOP_PF[r.pf] || '—')}</td>
+        <td style="white-space:nowrap">${r.shift !== '' && r.shift != null && SHIFT_HOURS[r.shift] ? esc(shiftLbl(+r.shift)) : '<span class="muted">—</span>'}</td>
+        <td><span class="stop-motif ${esc(r.motif)}">${esc(STOP_MOTIFS[r.motif] || r.motif || '—')}</span></td>
+        <td style="min-width:160px">${esc(r.note || '')}</td>
+        <td class="num">${r.n ?? 0}</td>
+        <td style="white-space:nowrap"><span class="muted" style="font-size:12.5px">${esc(r.by || '—')}${r.at ? ` · ${esc(new Date(r.at).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'}))}` : ''}</span></td>
+        <td class="num">${!r.undone && stopCanUndo(r) ? `<button class="btn ghost" type="button" data-stopundo="${esc(r.id)}" title="Le chatteur revient dans l’équipe (ses shifts enlevés ne sont pas remis)">Annuler le stop</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : `<p class="hint" style="margin:0">${list.length ? 'Aucune sortie ne correspond à ce filtre.' : 'Aucune sortie enregistrée pour l’instant.'}</p>`}
+  </section></div>`;
+}
+function bindStops(main) {
+  main.querySelector('#stop-add')?.addEventListener('click', () => stopEdit());
+  main.querySelectorAll('[data-stopf]').forEach(b => b.addEventListener('click', () => { planUI.stopf = b.dataset.stopf; const y = window.scrollY; render(); window.scrollTo(0, y); }));
+  const q = main.querySelector('#stop-q');
+  q?.addEventListener('input', () => { planUI.stopq = q.value; render(); const n = document.getElementById('stop-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+  main.querySelectorAll('[data-stopundo]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); stopUndo(b.dataset.stopundo); }));
+  main.querySelectorAll('tr[data-stopid]').forEach(tr => tr.addEventListener('click', () => { const r = (planState.stops || {})[tr.dataset.stopid]; if (r && !r.undone) stopEdit(tr.dataset.stopid); }));
+}
+function stopEdit(id) {
+  const store = planState.stops ||= {}, cur = id ? {...store[id]} : {date: isoOf(new Date()), motif: '', pf: '', shift: ''};
+  if (id && !store[id]) return;
+  const cands = id ? [] : stopCandidates(), today = isoOf(new Date());
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  const f = (label, html, wide) => `<label class="sf ${wide ? 'wide' : ''}"><span>${label}</span>${html}</label>`;
+  bg.innerHTML = `<div class="modal sui-modal" role="dialog" aria-modal="true" style="--tc:#f87171;max-width:580px"><h3><span class="sdot"></span>${id ? `Sortie de ${esc(cur.name)}` : 'Nouvelle sortie d’un chatteur'}</h3>
+    <form class="sform" novalidate>
+      ${id ? f('Chatteur', `<input type="text" value="${esc(cur.name)}" disabled>`, true)
+        : f('Nom du chatteur', `<select name="name"><option value="">Choisir…</option>${cands.map(c => `<option value="${esc(c.k)}">${esc(c.name)}</option>`).join('')}</select>`, true)}
+      ${f('Plateforme', `<select name="pf"><option value="">Choisir…</option>${Object.entries(STOP_PF).map(([k, l]) => `<option value="${k}" ${cur.pf === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+      ${f('Shift', `<select name="shift"><option value="">Choisir…</option>${PLAN_SHIFTS.map((_, i) => `<option value="${i}" ${String(cur.shift) === String(i) ? 'selected' : ''}>${esc(shiftLbl(i))}</option>`).join('')}</select>`)}
+      ${f('Date du stop', `<input type="date" name="date" value="${esc(cur.date || today)}" ${id ? 'disabled' : ''}>`)}
+      ${f('Motif', `<select name="motif"><option value="">Choisir…</option>${Object.entries(STOP_MOTIFS).map(([k, l]) => `<option value="${k}" ${cur.motif === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+      ${f('Remarque (facultatif)', `<textarea name="note" rows="2" placeholder="Contexte, qui a pris la décision…">${esc(cur.note || '')}</textarea>`, true)}
+    </form>
+    <div id="stop-n" class="hint" style="font-size:12.5px;margin:6px 0 0">${id ? `${plural(cur.n || 0, 'shift retiré', 'shifts retirés')} du planning le ${esc(new Date(cur.at).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long'}))}. La date du stop ne se modifie pas : annulez le stop puis saisissez-en un nouveau.` : ''}</div>
+    <div id="stop-err" class="sc-lo" style="min-height:18px;font-size:13px;margin-top:6px"></div>
+    <div class="acts"><button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn primary" data-a="1" type="button">Sauvegarder</button></div></div>`;
+  const form = bg.querySelector('form'), close = () => bg.remove();
+  const preview = () => {
+    if (id) return;
+    const c = cands.find(x => x.k === form.name.value), d = form.date.value || today, el = bg.querySelector('#stop-n');
+    if (!c) { el.textContent = ''; return; }
+    const n = leaveScan(c.k, d, false);
+    el.innerHTML = `À l’enregistrement : <b>${esc(c.name)}</b> sera retiré(e) du site à partir du ${esc(fmtDateFr(d))}${n ? `, avec <b>${plural(n, 'shift', 'shifts')}</b> enlevés du planning` : ' (aucun shift à venir dans le planning)'}.`;
+  };
+  if (!id) {
+    form.name.addEventListener('change', () => { const c = cands.find(x => x.k === form.name.value); if (c) { if (c.pf) form.pf.value = c.pf; if (c.sh !== '') form.shift.value = c.sh; } preview(); });
+    form.date.addEventListener('input', preview);
+  }
+  bg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  bg.addEventListener('click', e => {
+    if (e.target === bg) return close();
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === '0') return close();
+    const c = id ? null : cands.find(x => x.k === form.name.value), date = id ? cur.date : form.date.value;
+    const err = !id && !c ? 'Choisissez le chatteur.' : !form.pf.value ? 'Choisissez la plateforme.' : form.shift.value === '' ? 'Choisissez le shift.' : !date ? 'Choisissez la date du stop.' : !form.motif.value ? 'Choisissez le motif.' : '';
+    if (err) { bg.querySelector('#stop-err').textContent = err; return; }
+    const note = form.note.value.trim();
+    if (id) {
+      Object.assign(store[id], {pf: form.pf.value, shift: +form.shift.value, motif: form.motif.value, note, edited: {by: who(Sync.email()) || 'local', at: Date.now()}});
+      if (!note) delete store[id].note;
+      savePlan(); close(); toast('Sortie mise à jour.'); render(); return;
+    }
+    const sid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    store[sid] = {name: c.name, k: c.k, pf: form.pf.value, shift: +form.shift.value, date, motif: form.motif.value, ...(note ? {note} : {}), by: who(Sync.email()) || 'local', at: Date.now()};
+    const n = chatterGoLeft(c.name, c.k, date, {stop: sid});   // enregistre aussi le planning
+    store[sid].n = n; savePlan(); store_invalidate_safe();
+    close(); toast(`Sortie de ${c.name} enregistrée (${STOP_MOTIFS[form.motif.value]}) : retiré(e) du site${n ? ` · ${plural(n, 'shift enlevé', 'shifts enlevés')}` : ''}.`); render();
+  });
+  document.body.appendChild(bg); (id ? form.pf : form.name).focus();
+}
+function store_invalidate_safe() { try { goneSync(); store.invalidate(); } catch {} }
+async function stopUndo(id) {
+  const r = (planState.stops || {})[id]; if (!r || r.undone) return;
+  if (!stopCanUndo(r)) { toast('Seuls la Direction et la personne qui a saisi la sortie peuvent l’annuler.', true); return; }
+  if (!(await modal('Annuler le stop', `<p>Remettre <strong>${esc(r.name)}</strong> dans l’équipe ? Il ou elle revient dans la liste Jours OFF, le suivi, les listes de noms et les tableaux de bord.</p><p class="hint">Les ${plural(r.n || 0, 'shift enlevé', 'shifts enlevés')} du planning ne sont pas remis : replanifiez-le si besoin. La sortie reste visible ici, barrée.</p>`, 'Remettre dans l’équipe'))) return;
+  const g = (planState.ignored || {})[r.k];
+  if (g && (g.stop === id || !g.stop)) chatterBack(r.k);
+  r.undone = {by: who(Sync.email()) || 'local', at: Date.now()};
+  savePlan(); store_invalidate_safe(); toast(`${r.name} est de nouveau dans l’équipe.`); render();
+}
+
 /* ---------- Bilan des absences et retards ---------- */
 // Une absence = prénom en rouge ou remplacé ; un retard = orange ; une coupure = violet. Comptés une fois par shift.
 function planIncidents(wk) {
@@ -6045,7 +6217,39 @@ function bindPlanBilan(main, wk) {
     setTimeout(() => suiviEdit(wk, 'pen', null, {chatter: r.name, comment: `${parts} sur la ${planWeekLabel(wk).toLowerCase()} (planning)`, pts: r.abs ? 10 : 5}), 50);
   }));
 }
-function bindPlanTabs(main) { main.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => { planUI.tab = b.dataset.ptab; render(); })); }
+/* ---------- Onglets du planning : deux espaces, Chatteurs et Superviseurs ---------- */
+const PLAN_SUP_TABS = ['sups', 'perso'];
+const planGroup = () => PLAN_SUP_TABS.includes(planUI.tab) ? 'sup' : 'ch';
+function planTabsHTML() {
+  const t = isoOf(new Date()), cur = planUI.tab || 'week', g = planGroup();
+  const nOnb = onbList().filter(o => o.date >= t && !onbGone(o)).length;
+  const nAbs = absList().filter(r => r.status !== 'no' && (r.to || r.from) >= t && reqLive(r)).length;
+  const wCg = congeWaiting().length, nCg = congeValid('ch').filter(r => (r.to || r.from) >= t && reqLive(r)).length;
+  const nStop = stopList().filter(r => !r.undone && r.date >= addDaysIso(t, -30)).length;
+  const sub = n => n ? `<span class="sub">${n}</span>` : '', badge = (n, title) => n ? `<span class="nbadge"${title ? ` title="${esc(title)}"` : ''}>${n}</span>` : '';
+  const CH = [
+    ['week', '📅 Planning de la semaine', ''],
+    ['onb', '🎓 Onboarding', sub(nOnb)],
+    ['off', '🗓️ Jours OFF / Base chatters', sub(Object.keys(planState.dayoff || {}).length)],
+    ['abs', '🙋 Demandes d’absence', badge(nAbs)],
+    ['conges', '🌴 Congés', wCg && congeCanDecide() ? badge(wCg, plural(wCg, 'demande', 'demandes') + ' à valider') : sub(nCg)],
+    ['bilan', '📊 Bilan absences & retards', ''],
+    ['stops', '🚪 Démissions & stops', nStop ? `<span class="sub" title="Sorties des 30 derniers jours">${nStop}</span>` : '']];
+  const SUP = [['sups', '🧭 Planning des superviseurs', '']].concat(persoVisible() ? [['perso', persoIsOwner() ? '🗒️ Mon planning' : `🗒️ Planning de ${esc(persoOwnerLabel())}`, '']] : []);
+  const list = g === 'sup' ? SUP : CH;
+  return `<div class="pgroup" role="tablist" aria-label="Espace du planning">
+      <button type="button" class="${g === 'ch' ? 'on' : ''}" data-pgrp="ch" aria-pressed="${g === 'ch'}"><span class="pg-i">👥</span><span><b>Chatteurs</b><small>Planning, onboarding, jours OFF, absences, sorties</small></span></button>
+      <button type="button" class="${g === 'sup' ? 'on' : ''}" data-pgrp="sup" aria-pressed="${g === 'sup'}"><span class="pg-i">🧭</span><span><b>Superviseurs</b><small>Planning des sups${persoVisible() ? `, planning de ${esc(persoIsOwner() ? 'Billy' : persoOwnerLabel())}` : ''}</small></span></button>
+    </div>
+    <div class="ptopt" role="tablist">${list.map(([k, l, x]) => `<button type="button" class="${(cur === k || (k === 'week' && !list.some(y => y[0] === cur))) ? 'on' : ''}" data-ptab="${k}">${l}${x ? ' ' + x : ''}</button>`).join('')}</div>`;
+}
+function bindPlanTabs(main) {
+  main.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => { planUI.tab = b.dataset.ptab; planUI['last' + planGroup()] = planUI.tab; render(); }));
+  main.querySelectorAll('[data-pgrp]').forEach(b => b.addEventListener('click', () => {
+    const g = b.dataset.pgrp; if (g === planGroup()) return;
+    planUI.tab = planUI['last' + g] || (g === 'sup' ? 'sups' : 'week'); render();
+  }));
+}
 // Base chatters (= liste « Jours OFF / Base chatters ») : on ne peut planifier que les chatters qui y sont
 const baseOn = () => Object.keys(planState.dayoff || {}).length > 0;
 const baseList = () => Object.values(planState.dayoff || {}).map(o => o.name).filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr'));
@@ -9959,7 +10163,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612031;
+  const APP_BUILD = 202612091;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
