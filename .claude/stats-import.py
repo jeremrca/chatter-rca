@@ -4,6 +4,9 @@
 Usage :
   python3 -I .claude/stats-import.py manquants          -> jours à relever : la veille + les jours manquants des 7 derniers jours complets (heure de Paris)
   python3 -I .claude/stats-import.py importer FICHIER   -> contrôle puis écrit les jours du fichier
+  python3 -I .claude/stats-import.py mypulse AAAA-MM-JJ REPONSE
+      -> lit la réponse brute de get_team_sales(from=to=AAAA-MM-JJ, with_message_stats=true) enregistrée
+         dans le fichier REPONSE, construit les lignes et le contrôle, puis écrit le jour (aucune recopie à la main)
 
 FICHIER : {"AAAA-MM-JJ": {"rows": [[chatter_id, nom, messages, offres_proposees, vendues, eur, usd], ...],
                           "check": {"eur": total_EUR_attribue, "usd": total_USD_attribue, "sold": total_ventes_attribuees}}}
@@ -85,9 +88,58 @@ def importer(fichier):
     print('Jours présents en base :', len(jours_presents()))
 
 
+def lire_reponse(chemin):
+    t = open(chemin).read().strip()
+    d = json.loads(t)
+    if isinstance(d, list):            # enveloppe [{"type": "text", "text": "..."}]
+        d = json.loads(''.join(x.get('text', '') for x in d))
+    return d
+
+
+def depuis_mypulse(jour, chemin):
+    d = lire_reponse(chemin)
+    if not str(d.get('from', '')).startswith(jour) or not str(d.get('to', '')).startswith(jour):
+        sys.exit(f"La réponse couvre {d.get('from')} → {d.get('to')}, pas le seul jour {jour}")
+    if 'message_stats' not in d:
+        sys.exit('message_stats absent : relancer get_team_sales avec with_message_stats=true')
+    L, cur = {}, {}
+
+    def ligne(cid, nom):
+        cid = int(cid)
+        if cid not in L:
+            L[cid] = [cid, nom, 0, 0, 0, 0.0, 0.0]
+        elif nom and L[cid][1] in (None, ''):
+            L[cid][1] = nom
+        return L[cid]
+    for m in d['message_stats'].get('chatters', []):
+        r = ligne(m['chatter_id'], m.get('chatter'))
+        r[2] += int(m.get('messages') or 0); r[3] += int(m.get('ppv_offered') or 0)
+    check = {'eur': 0.0, 'usd': 0.0, 'sold': 0}
+    non_attr_ppv = 0
+    for c in d['by_currency']:
+        k = {'EUR': 'eur', 'USD': 'usd'}.get(c['currency'])
+        if not k:
+            sys.exit(f"Devise inconnue {c['currency']}")
+        i = 5 if k == 'eur' else 6
+        for x in c.get('chatters', []):
+            r = ligne(x['chatter_id'], x.get('chatter'))
+            r[4] += int(x.get('ppv_sales') or 0); r[i] = round(r[i] + float(x.get('amount') or 0), 2)
+        for x in c.get('stopped_selling', []):
+            ligne(x['chatter_id'], x.get('chatter'))
+        non_attr = sum(float(x.get('amount') or 0) for x in c.get('unattributed', []))
+        non_attr_ppv += sum(int(x.get('ppv_sales') or 0) for x in c.get('unattributed', []))
+        check[k] = round(float(c['total']['amount']) - non_attr, 2)
+    check['sold'] = int(d['counts']['ppv_sales']) - non_attr_ppv
+    f = f'/tmp/rca-stats-{jour}.json'
+    json.dump({jour: {'rows': sorted(L.values()), 'check': check}}, open(f, 'w'), ensure_ascii=False)
+    importer(f)
+
+
 if __name__ == '__main__':
     if len(sys.argv) >= 2 and sys.argv[1] == 'manquants':
         manquants()
+    elif len(sys.argv) == 4 and sys.argv[1] == 'mypulse':
+        depuis_mypulse(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 3 and sys.argv[1] == 'importer':
         importer(sys.argv[2])
     else:
