@@ -16,7 +16,7 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
 ## Données (Supabase)
 
 - Table `public.app_state (key text primary key, data jsonb, version int, updated_by text, …)` : une ligne par bloc partagé.
-  Clés : `periods`, `settings`, `asv`, `asvcfg`, `planning`, `plancfg`, `suivi`, `cams`, `coaching`.
+  Clés : `periods`, `settings`, `asv`, `asvcfg`, `planning`, `plancfg`, `suivi`, `cams`, `coaching`, `stats` (statistiques MyPulse jour par jour, réservée aux admins).
   - Écriture optimiste : `PATCH … ?key=eq.X&version=eq.N` avec `version: N+1`. Réponse vide = conflit → fusion à 3 voies (`deepMerge`) puis nouvel essai.
   - Ajouter une nouvelle clé = l'ajouter dans `KEYS`, `OPTIONAL`, `EMPTY`, `getData`, `setData`, `hasLocal`, `remoteEmpty`, `merge` du module `Sync`, **et** insérer la ligne en SQL (`insert into public.app_state (key, data) values ('X', '{}'::jsonb) on conflict (key) do nothing;`).
   - `setData` met à jour les objets **en place** (`syncInPlace`) : ne jamais réassigner `planState`, `suiviState`, `camsState`, `coachState`.
@@ -52,6 +52,7 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
 - Planning : `renderPlanning`, `editCell`, `planModelsMap`, `supPlanHTML`, `supAssignHTML`, `absReqHTML`, `planBilanHTML`, `planXlsxParse`.
 - Primes & pénalités : `renderSuivi`, `suiviEdit`. Cams / customs : `renderCams`, `camEdit`, `camLevel`.
 - Suivi des chatters : `coachBuild`, `coachMatch`, `renderCoaching`, `coachSupView`, `coachDecisionsHTML`.
+- Classement & progression (onglet du suivi) : `PG`, `pgPct`, `pgBareme`, `pgRank`, `pgCycles`, `pgEval`, `pgFreeze`, `pgPageHTML`, `pgDetail` ; cycles et barèmes figés dans `coachState.pg`.
 - Partage : `const Sync = (() => {`, `pull`, `pushKey`, `rtStart`, `refreshRoles`.
 
 ## Outils pour Claude (déjà en place sur le Mac du propriétaire)

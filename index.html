@@ -647,6 +647,19 @@ a.stat.an-link:hover{border-color:var(--ember)}
 .stop-motif{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid currentColor}
 .stop-motif.renvoi{color:#f87171}.stop-motif.demission{color:#fbbf24}.stop-motif.abandon{color:#c084fc}
 .stop-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.psw.pgm:hover{border-color:rgba(52,211,153,.6)}
+.psw.pgm .psw-b{background:linear-gradient(135deg,#34d399,#0ea5e9);color:#0b0b0f}
+.psw.pgm.on{color:#fff;border-color:#34d399;background:linear-gradient(135deg,rgba(52,211,153,.25),rgba(14,165,233,.18));box-shadow:0 0 22px rgba(52,211,153,.4),inset 0 0 14px rgba(52,211,153,.18)}
+.pg-ctl{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:12px}
+.pg-ctl label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted,#9aa0b4)}
+.pg-ctl select{min-width:220px}
+.pg-kpis{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--muted,#9aa0b4)}
+.pg-kpis b{color:var(--text,#fff);font-size:15px}
+.pg-cov{display:inline-flex;gap:2px;vertical-align:middle}
+.pg-day{display:inline-block;min-width:18px;text-align:center;font-size:10.5px;border-radius:4px;padding:1px 2px;background:rgba(240,96,94,.15);color:#F59A98}
+.pg-day.ok{background:rgba(69,208,143,.15);color:var(--green)}
+.pg-table td,.pg-table th{vertical-align:middle}
+.pg-sort{font-weight:700;color:inherit}
 .stop-miss{border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13px}
 .stop-miss-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:150px;overflow:auto}
 .stop-miss-l .pill{cursor:pointer;font-size:12.5px}
@@ -9919,19 +9932,363 @@ function coachAsHTML() {
     : `<div class="kas"><span>Vue superviseur :</span>${sel}</div>`;
 }
 // Deux grands boutons : Suivi global (tous les chatters) / Maillons faibles (rouge-orange)
+/* ---------- Classement des chatteurs et progression pendant le coaching (règles v1, 10/12/2026) ----------
+   Score /100 = 0,50 × percentile unlock + 0,30 × percentile Golden Ratio + 0,20 × percentile CA,
+   percentiles calculés parmi les chatteurs éligibles de la même plateforme (OF = $, MYM = €) sur la même période.
+   Unlock = offres vendues ÷ offres proposées ; Golden Ratio = offres proposées pour 100 messages ; CA = PPV + tips (net).
+   Progression : avant = 7 jours complets avant le démarrage, après = 7 jours complets après (jour du démarrage exclu),
+   heure de Paris ; barème (distribution de la fenêtre avant) figé dans coachState.pg.bars et appliqué aux deux fenêtres ;
+   cycles (dates, barème, statistiques brutes, version des règles) dans coachState.pg.cycles[`${lundi}|${chatteur}`].
+   Données jour par jour : clé partagée « stats » (MyPulse get_team_sales), importée par un administrateur. */
+const PG = {v: 1, w: {u: 0.5, g: 0.3, c: 0.2}, tz: 'Europe/Paris', min: 30, keep: 90};
+const PG_RULES_TXT = 'Règles v1 : score = 0,50 × percentile unlock + 0,30 × percentile Golden Ratio + 0,20 × percentile CA, entre chatteurs éligibles de la même plateforme ; valeurs égales = même percentile.';
+const LS_STATS = 'rca.stats.v1';
+let statsState = (() => { const s = lsGet(LS_STATS, null) || {}; s.days ||= {}; return s; })();
+const saveStats = () => { lsSet(LS_STATS, statsState); Sync.changed('stats'); };
+const pgDay = t => new Intl.DateTimeFormat('en-CA', {timeZone: PG.tz, year: 'numeric', month: '2-digit', day: '2-digit'}).format(t == null ? new Date() : new Date(t));
+const pgMin = () => Math.max(1, Math.round(+((coachState.cfg || {}).pgMin) || PG.min));
+const pgWin = start => ({b: {from: addDaysIso(start, -7), to: addDaysIso(start, -1)}, a: {from: addDaysIso(start, 1), to: addDaysIso(start, 7)}});
+const pgDates = w => Array.from({length: 7}, (_, i) => addDaysIso(w.from, i));
+const pgUI = {};
+const pgMemo = {keys: new Map(), agg: new Map(), hint: null, rank: new Map()};
+const pgClear = () => { pgMemo.sups = null; pgMemo.keys.clear(); pgMemo.agg.clear(); pgMemo.hint = null; pgMemo.rank.clear(); };
+// Comptes qui ne sont pas des chatteurs : IA MyPuls (identifiant négatif), propriétaire, superviseurs, managers, relances automatiques
+const PG_BAD = /account owner|relance|\bapi\b|manag|superviseu?r|\bsup\b|acc[eè]s\s+r[eé]voqu|@|^#\d+$/i;
+function pgExcluded(id, name) {
+  if (id != null && +id <= 0) return true;
+  const n = String(name || ''); if (!n || n === 'None' || PG_BAD.test(n)) return true;
+  if (!pgMemo.sups) pgMemo.sups = new Set(supList().map(s => rosterKey(s.name)).filter(k => k.length >= 3));
+  return pgMemo.sups.has(rosterKey(n.replace(/\s+(mym|of)$/i, '')));
+}
+// Identifiant interne du chatteur (clé du planning), à partir du nom MyPulse ; les liens enregistrés du suivi sont repris
+function pgKey(name, roster) {
+  if (pgMemo.keys.has(name)) return pgMemo.keys.get(name);
+  const m = coachMatch(name, roster), k = rosterKey(m || String(name || '').replace(/\s+(mym|of)$/i, '').trim()) || null;
+  pgMemo.keys.set(name, k); return k;
+}
+const pgZero = (k, name) => ({k, name, ids: [], msgs: 0, off: 0, sold: 0, eur: 0, usd: 0, mixed: 0});
+const cents = x => Math.round(x * 100) / 100;
+// Somme des statistiques jour par jour sur une liste de dates (jamais de moyenne de pourcentages)
+function pgAgg(w, roster) {
+  const key = w.from + '|' + w.to; if (pgMemo.agg.has(key)) return pgMemo.agg.get(key);
+  const dates = [], today = pgDay();
+  for (let d = w.from; d <= w.to; d = addDaysIso(d, 1)) dates.push(d);
+  const have = dates.filter(d => statsState.days[d]), miss = dates.filter(d => !statsState.days[d] && d < today), by = new Map();
+  for (const d of have) for (const r of statsState.days[d].rows || []) {
+    const [id, name, msgs, off, sold, eur, usd] = r; if (pgExcluded(id, name)) continue;
+    const k = pgKey(name, roster); if (!k) continue;
+    const o = by.get(k) || pgZero(k, name);
+    if (!o.ids.includes(id)) o.ids.push(id);
+    o.msgs += +msgs || 0; o.off += +off || 0; o.sold += +sold || 0; o.eur = cents(o.eur + (+eur || 0)); o.usd = cents(o.usd + (+usd || 0));
+    by.set(k, o);
+  }
+  const res = {by, have, miss, dates};
+  pgMemo.agg.set(key, res); return res;
+}
+// Import MyPulse de la semaine (lignes déjà additionnées par chatteur et par devise)
+function pgFromImport(p, roster) {
+  const key = 'imp|' + p.id; if (pgMemo.agg.has(key)) return pgMemo.agg.get(key);
+  const by = new Map();
+  for (const r of p.rows || []) {
+    if (pgExcluded(null, r.name)) continue; const k = pgKey(r.name, roster); if (!k) continue;
+    const o = by.get(k) || pgZero(k, r.name), t = +r.total || 0;
+    if (r.msgs == null || r.proposed == null || r.sold == null) o.incomplete = true;
+    o.msgs += +r.msgs || 0; o.off += +r.proposed || 0; o.sold += +r.sold || 0;
+    if (r.cur === 'EUR') o.eur = cents(o.eur + t); else if (r.cur === 'USD') o.usd = cents(o.usd + t); else if (t) o.mixed = cents(o.mixed + t);   // « BOTH » : € et $ additionnés à la source
+    by.set(k, o);
+  }
+  const res = {by, have: [], miss: []}; pgMemo.agg.set(key, res); return res;
+}
+function pgMetrics(o) {
+  if (!o) return null;
+  const cur = o.mixed || (o.eur > 0 && o.usd > 0) ? 'BOTH' : o.eur > 0 ? 'EUR' : o.usd > 0 ? 'USD' : null;
+  return {off: o.off, sold: o.sold, msgs: o.msgs, eur: o.eur, usd: o.usd, mixed: o.mixed || 0, cur, incomplete: !!o.incomplete,
+    u: o.off > 0 ? o.sold / o.off * 100 : null, g: o.msgs > 0 ? o.off / o.msgs * 100 : null,
+    c: cur === 'BOTH' ? null : cur === 'EUR' ? o.eur : cur === 'USD' ? o.usd : 0};
+}
+// Plateforme d'un chatteur sans vente sur la période : devise la plus fréquente de ses autres jours, puis plateforme du suivi
+function pgHint(k) {
+  if (!pgMemo.hint) {
+    const m = new Map(), add = (key, pf, n = 1) => { if (!key) return; const o = m.get(key) || {of: 0, mym: 0}; o[pf] += n; m.set(key, o); };
+    const roster = coachRoster(coachUI.week || mondayOf(isoOf(new Date())));
+    for (const D of Object.values(statsState.days)) for (const r of D.rows || []) { if (!(+r[5] > 0 || +r[6] > 0) || pgExcluded(r[0], r[1])) continue; const k2 = pgKey(r[1], roster); if (+r[5] > 0) add(k2, 'mym'); if (+r[6] > 0) add(k2, 'of'); }
+    for (const W of Object.values(cpState().weeks || {})) for (const S of Object.values(W.sups || {})) for (const it of S.items || []) if (it.pid === 'of' || it.pid === 'mym') add(it.k, it.pid, 0.5);
+    pgMemo.hint = m;
+  }
+  const o = pgMemo.hint.get(k); return !o ? null : o.of > o.mym ? 'of' : o.mym > o.of ? 'mym' : null;
+}
+const pgPf = (m, k, fallback) => m && m.cur === 'EUR' ? 'mym' : m && m.cur === 'USD' ? 'of' : m && m.cur === 'BOTH' ? 'both' : pgHint(k) || fallback || null;
+// Éligibilité : null = éligible, sinon la raison
+function pgCheck(m, min) {
+  if (!m || m.incomplete) return {code: 'data', label: 'Données insuffisantes'};
+  if (m.off < min) return {code: 'vol', label: 'Volume insuffisant'};
+  if (m.cur === 'BOTH') return {code: 'cur', label: 'Score indisponible · CA en € et en $'};
+  if (m.u == null || m.g == null || m.c == null) return {code: 'data', label: 'Données insuffisantes'};
+  return null;
+}
+// Barème : distribution de chaque indicateur parmi les chatteurs éligibles d'une plateforme (valeurs non arrondies, triées)
+function pgBareme(by, pf, min) {
+  const u = [], g = [], c = [];
+  for (const o of by.values()) { const m = pgMetrics(o); if (pgPf(m, o.k) !== pf || pgCheck(m, min)) continue; u.push(m.u); g.push(m.g); c.push(m.c); }
+  const s = a => a.sort((x, y) => x - y);
+  return {pf, n: u.length, u: s(u), g: s(g), c: s(c)};
+}
+// Percentile 0-100 d'une valeur dans une distribution : rang moyen (valeurs égales = même percentile), borné à 0 et 100
+function pgPct(v, D) {
+  const N = D ? D.length : 0; if (v == null || N < 2) return null;
+  let L = 0, E = 0; for (const d of D) { if (d < v) L++; else if (d === v) E++; }
+  return Math.max(0, Math.min(100, 100 * (L + E / 2 - 0.5) / (N - 1)));
+}
+function pgScore(m, B) {
+  if (!B || !m) return null;
+  const pu = pgPct(m.u, B.u), pg = pgPct(m.g, B.g), pc = pgPct(m.c, B.c);
+  if (pu == null || pg == null || pc == null) return null;
+  return {pu, pg, pc, s: PG.w.u * pu + PG.w.g * pg + PG.w.c * pc};
+}
+// Classement d'une période : score et rang par plateforme (le filtre superviseur ne change rien à ce calcul)
+function pgRank(src, min) {
+  const out = new Map(), bars = {of: pgBareme(src.by, 'of', min), mym: pgBareme(src.by, 'mym', min)};
+  for (const o of src.by.values()) {
+    const m = pgMetrics(o), pf = pgPf(m, o.k), why = pgCheck(m, min), r = {k: o.k, name: o.name, pf, m, why, sc: null, rank: null, of: null};
+    if (!why && bars[pf]) r.sc = pgScore(m, bars[pf]);
+    out.set(o.k, r);
+  }
+  for (const pf of ['of', 'mym']) {
+    const L = [...out.values()].filter(r => r.pf === pf && r.sc).sort((a, b) => b.sc.s - a.sc.s || b.m.u - a.m.u);
+    L.forEach((r, i) => { const p = L[i - 1]; r.rank = p && p.sc.s === r.sc.s && p.m.u === r.m.u ? p.rank : i + 1; r.of = L.length; });
+  }
+  return {rows: out, bars};
+}
+// Périodes proposées pour le classement : imports MyPulse de la semaine (OF + MYM), puis les 7 derniers jours complets
+function pgPeriods() {
+  const seen = new Map();
+  for (const p of chronoPeriods('mym')) if (p.start && p.end && (p.rows || []).some(r => r.cur)) seen.set(p.start + '|' + p.end, {id: 'imp:' + p.id, label: `${fmtRange(p.start, p.end)} · import MyPulse`, start: p.start, end: p.end, p});
+  const t = pgDay(), w = {from: addDaysIso(t, -7), to: addDaysIso(t, -1)};
+  if (pgDates(w).every(d => statsState.days[d])) seen.set(w.from + '|' + w.to, {id: 'day:' + w.from, label: `7 derniers jours complets (${fmtRange(w.from, w.to)}) · stats jour par jour`, start: w.from, end: w.to, daily: true});
+  return [...seen.values()].sort((a, b) => b.end.localeCompare(a.end));
+}
+function pgPeriodRank(per, roster) {
+  if (!per) return null;
+  if (pgMemo.rank.has(per.id)) return pgMemo.rank.get(per.id);
+  const src = per.daily ? pgAgg({from: per.start, to: per.end}, roster) : pgFromImport(per.p, roster), R = pgRank(src, pgMin());
+  pgMemo.rank.set(per.id, R); return R;
+}
+// Cycles de coaching d'une semaine : un par chatteur (suivi global des sups et suivi français), démarrage = validation de la répartition
+function pgCycles(wk) {
+  const W = cpWeek(wk); if (!W || W.status !== 'validated') return [];
+  const sups = supList(), frs = frList(), by = new Map();
+  const add = (it, supName) => { const k = it.k || rosterKey(it.name); if (!k) return; const c = by.get(k) || {id: `${wk}|${k}`, k, name: it.name, pid: it.pid, wk, sups: []}; if (supName && !c.sups.includes(supName)) c.sups.push(supName); by.set(k, c); };
+  for (const [sid, S] of Object.entries(W.sups || {})) { const nm = (sups.find(s => s.id === sid) || {}).name || sid; for (const it of S.items || []) add(it, nm); }
+  for (const [fid, F] of Object.entries(cpFrWeek(wk))) { const nm = `${(frs.find(f => f.id === fid) || {}).name || 'Sub français'} (FR)`; for (const it of F.items || []) add(it, nm); }
+  const v = W.at ? pgDay(W.at) : wk, start = v < wk ? wk : v > addDaysIso(wk, 6) ? addDaysIso(wk, 6) : v;
+  const recs = (coachState.pg || {}).cycles || {};
+  return [...by.values()].map(c => { const r = recs[c.id]; return {...c, start: (r && r.start) || start, rec: r || null}; });
+}
+const pgRaw = o => ({msgs: o.msgs, off: o.off, sold: o.sold, eur: o.eur, usd: o.usd, ids: o.ids || []});
+// Évaluation d'un cycle : fenêtres, barème (figé ou en préparation), scores avant / après, statut
+function pgEval(c, roster) {
+  const today = pgDay(), rec = c.rec || {}, min = rec.min || pgMin(), win = pgWin(c.start), bars = (coachState.pg || {}).bars || {};
+  const e = {c, min, win, today, pf: rec.pf || null, bar: rec.bk ? bars[rec.bk] || null : null, frozenB: 'b' in rec, frozenA: 'a' in rec};
+  // Fenêtre avant
+  let bSrc = null;
+  if (e.frozenB) e.bm = rec.b ? pgMetrics(rec.b) : null;
+  else {
+    const A = pgAgg(win.b, roster); e.bMiss = pgDates(win.b).filter(d => !statsState.days[d]);
+    if (!e.bMiss.length && win.b.to < today) { bSrc = A; const o = A.by.get(c.k) || pgZero(c.k, c.name); e.bRaw = o; e.bm = pgMetrics(o); e.pf = pgPf(e.bm, c.k, c.pid === 'both' ? null : c.pid); if (e.pf === 'of' || e.pf === 'mym') e.bar = pgBareme(A.by, e.pf, min); e.bFresh = true; }
+  }
+  // Fenêtre après
+  const aDone = win.a.to < today;
+  if (e.frozenA) e.am = rec.a ? pgMetrics(rec.a) : null;
+  else if (win.a.from < today) {
+    const A = pgAgg(win.a, roster), o = A.by.get(c.k) || pgZero(c.k, c.name);
+    e.aMiss = A.miss; e.aDays = A.have.length; e.am = pgMetrics(o); e.aRaw = o;
+    if (aDone && !A.miss.length) e.aFresh = true;
+  }
+  // Scores (même barème, mêmes règles)
+  const bWhy = e.bMiss && e.bMiss.length ? {code: 'data', label: 'Données insuffisantes', more: `statistiques manquantes : ${e.bMiss.map(fmtDayFr).join(', ')}`} : e.bm === undefined ? {code: 'wait', label: 'En attente'} : pgCheck(e.bm, min);
+  if (!bWhy && e.bar) e.sb = pgScore(e.bm, e.bar);
+  const curOk = m => !m || !e.bm || !m.cur || !e.bm.cur || m.cur === e.bm.cur;
+  let aWhy = null;
+  if (!aDone && !e.frozenA) aWhy = {code: 'run', label: 'En cours'};
+  else if (e.aMiss && e.aMiss.length) aWhy = {code: 'data', label: 'Données insuffisantes', more: `statistiques manquantes : ${e.aMiss.map(fmtDayFr).join(', ')}`};
+  else { aWhy = pgCheck(e.am, min); if (!aWhy && !curOk(e.am)) aWhy = {code: 'cur', label: 'Score indisponible · CA dans une autre devise'}; }
+  if (!aWhy && e.bar && e.sb) e.sa = pgScore(e.am, e.bar);
+  e.bWhy = bWhy; e.aWhy = aWhy;
+  if (e.sb && e.sa) e.delta = e.sa.s - e.sb.s;
+  e.st = bWhy && bWhy.code !== 'wait' ? bWhy : aWhy && aWhy.code === 'run' ? (bWhy ? bWhy : aWhy) : aWhy ? aWhy : !e.sb ? {code: 'data', label: 'Données insuffisantes'} : {code: 'done', label: 'Terminé'};
+  return e;
+}
+// Fige le début du cycle (dates, barème, statistiques avant) puis la fin (statistiques après) : les scores restent reproductibles
+function pgFreeze(list) {
+  if (Sync.connected() && !(Sync.canDirect() || mySupReal())) return false;
+  const P = coachState.pg ||= {}; P.cycles ||= {}; P.bars ||= {}; let ch = false;
+  for (const e of list) {
+    const c = e.c; let r = P.cycles[c.id];
+    if (!r) { r = P.cycles[c.id] = {k: c.k, name: c.name, pid: c.pid, wk: c.wk, start: c.start, sups: c.sups, min: e.min, rv: PG.v, at: Date.now()}; ch = true; }
+    else if (JSON.stringify(r.sups) !== JSON.stringify(c.sups)) { r.sups = c.sups; ch = true; }
+    if (!('b' in r) && e.bFresh) {
+      r.pf = e.pf || null; r.b = pgRaw(e.bRaw);
+      if (e.bar && (e.pf === 'of' || e.pf === 'mym')) { const bk = `${c.start}|${e.pf}|${e.min}|v${PG.v}`; if (!P.bars[bk]) P.bars[bk] = {...e.bar, from: e.win.b.from, to: e.win.b.to, min: e.min, rv: PG.v, at: Date.now()}; r.bk = bk; }
+      ch = true;
+    }
+    if (!('a' in r) && e.aFresh && 'b' in r) { r.a = pgRaw(e.aRaw); r.closedAt = Date.now(); ch = true; }
+  }
+  if (ch) saveCoach();
+  return ch;
+}
+
+/* ---------- Affichage ---------- */
+const pgCurOf = pf => pf === 'of' ? '$' : '€';
+const pgPctTxt = v => v == null ? '—' : `${nf(v, 1, 1)} %`;
+const pgCaTxt = m => !m ? '—' : m.mixed ? `${nf(m.mixed, 0, 0)} (€ + $ additionnés à la source)` : m.eur > 0 && m.usd > 0 ? `${nf(m.eur, 0, 0)} € + ${nf(m.usd, 0, 0)} $` : m.usd > 0 ? `${nf(m.usd, 0, 0)} $` : `${nf(m.eur, 0, 0)} €`;
+const pgScTxt = sc => sc ? `<strong>${nf(sc.s, 0, 0)}</strong><span class="muted">/100</span>` : '<span class="muted">—</span>';
+const pgDeltaTxt = (d, long) => {
+  if (d == null) return '<span class="muted">—</span>';
+  const r = Math.round(d * 10) / 10, cls = r > 0 ? 'sc-hi' : r < 0 ? 'sc-lo' : 'muted', lbl = r > 0 ? 'en hausse' : r < 0 ? 'en baisse' : 'stable';
+  return `<span class="${cls}" style="font-weight:700;white-space:nowrap">${r > 0 ? '+' : r < 0 ? '−' : ''}${nf(Math.abs(r), 0, 1)} pt${Math.abs(r) >= 2 ? 's' : ''}${long !== false ? ` · ${lbl}` : ''}</span>`;
+};
+const pgPtsTxt = (a, b) => a == null || b == null ? '' : (() => { const d = Math.round((b - a) * 10) / 10; return `<span class="${d > 0 ? 'sc-hi' : d < 0 ? 'sc-lo' : 'muted'}">${d > 0 ? '+' : d < 0 ? '−' : ''}${nf(Math.abs(d), 1, 1)} pt${Math.abs(d) >= 2 ? 's' : ''} de %</span>`; })();
+const PG_ST = {done: 'Strong', run: 'OnTrack', vol: 'Warning', data: 'AtRisk', cur: 'AtRisk', wait: 'OnTrack'};
+const pgStTxt = st => `<span class="pill ${PG_ST[st.code] || 'OnTrack'}" ${st.more ? `title="${esc(st.more)}"` : ''}>${esc(st.label)}</span>`;
+const pgRankTxt = r => r && r.rank ? `<strong>${r.rank}<sup>${r.rank === 1 ? 'er' : 'e'}</sup></strong><span class="muted"> / ${r.of}</span>` : r && r.why ? `<span class="muted" title="${esc(r.why.label)}">—</span>` : '<span class="muted">—</span>';
+
+function pgPageHTML(wk) {
+  pgClear();
+  const roster = coachRoster(wk), pers = pgPeriods();
+  if (!pgUI.per || !pers.some(p => p.id === pgUI.per)) pgUI.per = (pers.find(p => p.end < wk) || pers[0] || {}).id || null;
+  const per = pers.find(p => p.id === pgUI.per) || null, R = pgPeriodRank(per, roster);
+  const cyc = pgCycles(wk), evals = cyc.map(c => pgEval(c, roster));
+  pgUI.pending = evals;
+  const supNames = [...new Set(cyc.flatMap(c => c.sups))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const me = mySupReal(); if (pgUI.sup === undefined) pgUI.sup = me && supNames.includes(me.name) ? me.name : '';
+  const view = pgUI.view || 'coach', pfF = pgUI.pf || '', sort = pgUI.sort || 'score';
+  let rows = evals.map(e => ({k: e.c.k, name: e.c.name, sups: e.c.sups, e, r: R ? R.rows.get(e.c.k) : null}));
+  if (view === 'all' && R) { const have = new Set(rows.map(x => x.k)); for (const r of R.rows.values()) if (!have.has(r.k) && !goneNow(r.name)) rows.push({k: r.k, name: (roster.get(r.k) || r.name), sups: [], e: null, r}); }
+  rows.forEach(x => { x.pf = (x.r && x.r.pf) || (x.e && (x.e.pf || x.e.c.pid)) || ''; });
+  if (pgUI.sup) rows = rows.filter(x => x.sups.includes(pgUI.sup));
+  if (pfF) rows = rows.filter(x => x.pf === pfF || x.pf === 'both');
+  const num = v => v == null ? -Infinity : v;
+  rows.sort(sort === 'evo' ? (a, b) => num(a.e && a.e.delta) === num(b.e && b.e.delta) ? num(b.r && b.r.sc && b.r.sc.s) - num(a.r && a.r.sc && a.r.sc.s) : num(b.e && b.e.delta) - num(a.e && a.e.delta)
+    : (a, b) => num(b.r && b.r.sc && b.r.sc.s) - num(a.r && a.r.sc && a.r.sc.s) || num(b.r && b.r.m && b.r.m.u) - num(a.r && a.r.m && a.r.m.u) || a.name.localeCompare(b.name, 'fr'));
+  if (pgUI.dir === 'asc') rows.reverse();
+  const W = cpWeek(wk), start = cyc[0] ? cyc[0].start : null, win = start ? pgWin(start) : null;
+  const cnt = code => evals.filter(e => e.st.code === code).length;
+  const th = (k, l) => `<th class="num"><button type="button" class="linkbtn pg-sort" data-pgsort="${k}" title="Trier">${l}${sort === k ? (pgUI.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>`;
+  const coverage = (() => { const t = pgDay(), out = []; for (let i = 21; i >= 1; i--) { const d = addDaysIso(t, -i); out.push(`<span class="pg-day ${statsState.days[d] ? 'ok' : ''}" title="${esc(fmtDayFr(d))}${statsState.days[d] ? ` · ${statsState.days[d].rows.length} lignes` : ' · pas de statistiques'}">${parseDate(d).getDate()}</span>`); } return out.join(''); })();
+  return `<div class="stack">
+    <section class="panel">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0">Classement et progression · ${esc(planWeekLabel(wk))}</h2>
+        <span class="muted" style="font-size:12.5px;margin-left:auto">Stats jour par jour (21 derniers jours) : <span class="pg-cov">${coverage}</span></span>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Score sur 100 = <b>50 %</b> unlock (offres vendues ÷ proposées) + <b>30 %</b> Golden Ratio (offres proposées pour 100 messages) + <b>20 %</b> CA total (PPV + tips), chaque indicateur transformé en percentile parmi les chatteurs de la même plateforme ayant au moins <b>${pgMin()}</b> offres proposées sur la période.
+        ${win ? `Progression du cycle : avant = <b>${esc(fmtRange(win.b.from, win.b.to))}</b>, après = <b>${esc(fmtRange(win.a.from, win.a.to))}</b> (démarrage le ${esc(fmtDayFr(start))}, jour exclu des deux fenêtres, heure de Paris).` : ''}</p>
+      <div class="pg-ctl">
+        <label>Période du classement<select id="pg-per">${pers.length ? pers.map(p => `<option value="${esc(p.id)}" ${p.id === pgUI.per ? 'selected' : ''}>${esc(p.label)}</option>`).join('') : '<option value="">Aucune donnée</option>'}</select></label>
+        <label>Superviseur<select id="pg-sup"><option value="">Tous les superviseurs</option>${supNames.map(n => `<option ${n === pgUI.sup ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <div class="ptopt" style="margin:0">${[['', 'OF et MYM'], ['of', 'OnlyFans'], ['mym', 'MYM']].map(([k, l]) => `<button type="button" class="${pfF === k ? 'on' : ''}" data-pgpf="${k}">${l}</button>`).join('')}</div>
+        <div class="ptopt" style="margin:0">${[['coach', 'Chatteurs en coaching'], ['all', 'Tous les chatteurs']].map(([k, l]) => `<button type="button" class="${view === k ? 'on' : ''}" data-pgview="${k}">${l}</button>`).join('')}</div>
+      </div>
+      ${R ? `<p class="hint" style="margin:8px 0 0;font-size:12.5px">Groupes de référence de la période : ${platBadge('OF')} ${plural(R.bars.of.n, 'chatteur éligible', 'chatteurs éligibles')} · ${platBadge('MYM')} ${plural(R.bars.mym.n, 'chatteur éligible', 'chatteurs éligibles')}. Le rang et le score ne changent pas avec le filtre superviseur.</p>` : ''}
+      ${cyc.length ? `<div class="pg-kpis">${[['done', 'terminés'], ['run', 'en cours'], ['vol', 'volume insuffisant'], ['data', 'données insuffisantes'], ['cur', 'multidevise']].map(([k, l]) => `<span><b>${k === 'run' ? evals.filter(e => e.aWhy && e.aWhy.code === 'run').length : cnt(k)}</b> ${l}</span>`).join('')}</div>` : ''}
+    </section>
+    ${!W || W.status !== 'validated' ? `<section class="panel empty"><p class="hint" style="margin:0">La répartition de la ${esc(planWeekLabel(wk))} n’est pas encore validée : aucun cycle de coaching n’a démarré.${view === 'coach' ? ' Choisissez « Tous les chatteurs » pour voir le classement.' : ''}</p></section>` : ''}
+    <section class="panel">${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="sui-table pg-table"><thead><tr>
+        <th>Chatteur</th><th>Superviseur</th><th>Plateforme</th>${th('score', 'Rang · score')}<th class="num">Unlock</th><th class="num">Golden</th><th class="num">CA total</th>
+        <th class="num">Avant</th><th class="num">Après</th>${th('evo', 'Évolution')}<th>Statut du suivi</th></tr></thead><tbody>
+      ${rows.map(x => { const r = x.r, e = x.e, m = r && r.m; return `<tr data-pgk="${esc(x.k)}" style="cursor:pointer" title="Voir le détail">
+        <td><strong>${esc(x.name)}</strong></td>
+        <td>${x.sups.length ? esc(x.sups.join(', ')) : '<span class="muted">—</span>'}</td>
+        <td>${x.pf === 'both' ? platBadge('OF') + ' ' + platBadge('MYM') : x.pf ? platBadge(x.pf === 'of' ? 'OF' : 'MYM') : '<span class="muted">—</span>'}</td>
+        <td class="num" style="white-space:nowrap">${pgRankTxt(r)} ${r && r.sc ? `· ${pgScTxt(r.sc)}` : r && r.why ? `<div class="sub" style="margin:0">${esc(r.why.label)}</div>` : ''}</td>
+        <td class="num">${m ? pgPctTxt(m.u) : '—'}</td><td class="num">${m ? pgPctTxt(m.g) : '—'}</td><td class="num" style="white-space:nowrap">${m ? pgCaTxt(m) : '—'}</td>
+        <td class="num">${e ? pgScTxt(e.sb) : ''}</td><td class="num">${e ? (e.aWhy && e.aWhy.code === 'run' ? '<span class="muted">en cours</span>' : pgScTxt(e.sa)) : ''}</td>
+        <td class="num">${e ? pgDeltaTxt(e.delta) : ''}</td>
+        <td>${e ? pgStTxt(e.st) : '<span class="muted" style="font-size:12.5px">pas en coaching</span>'}</td></tr>`; }).join('')}
+      </tbody></table></div>` : `<p class="hint" style="margin:0">Aucun chatteur à afficher avec ces filtres.</p>`}</section>
+    ${Sync.canManage() || !Sync.connected() ? `<details class="panel" id="pg-admin"><summary style="cursor:pointer;font-weight:700">Statistiques jour par jour et réglages (administrateurs)</summary>
+      <p class="hint" style="margin:10px 0">Collez les statistiques MyPulse au format JSON <code>{"AAAA-MM-JJ": {"rows": [[id, nom, messages, offres proposées, offres vendues, CA €, CA $], …]}}</code> (relevé quotidien automatique). Un jour déjà présent est remplacé ; les jours de plus de ${PG.keep} jours sont effacés. Les cycles déjà figés ne changent pas.</p>
+      <textarea id="pg-json" rows="4" placeholder='{"2026-12-09": {"rows": [[15144, "Tsanta", 427, 13, 8, 0, 397.6]]}}'></textarea>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+        <button class="btn primary" id="pg-imp" type="button">Importer les statistiques</button><span id="pg-imp-st" class="hint" style="margin:0"></span>
+        <label style="margin-left:auto;display:flex;align-items:center;gap:8px">Seuil d’offres proposées par fenêtre<input type="number" id="pg-min" min="1" value="${pgMin()}" style="width:90px"></label>
+        <button class="btn" id="pg-min-save" type="button">Enregistrer le seuil</button></div>
+      <p class="hint" style="margin:8px 0 0;font-size:12px">Le seuil s’applique aux nouveaux cycles et au classement ; un cycle déjà démarré garde le seuil enregistré à son démarrage. ${esc(PG_RULES_TXT)}</p>
+    </details>` : ''}
+  </div>`;
+}
+function bindPg(main, wk) {
+  const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  main.querySelector('#pg-per')?.addEventListener('change', e => { pgUI.per = e.target.value; rr(); });
+  main.querySelector('#pg-sup')?.addEventListener('change', e => { pgUI.sup = e.target.value; rr(); });
+  main.querySelectorAll('[data-pgpf]').forEach(b => b.addEventListener('click', () => { pgUI.pf = b.dataset.pgpf; rr(); }));
+  main.querySelectorAll('[data-pgview]').forEach(b => b.addEventListener('click', () => { pgUI.view = b.dataset.pgview; rr(); }));
+  main.querySelectorAll('[data-pgsort]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const k = b.dataset.pgsort; pgUI.dir = pgUI.sort === k && pgUI.dir !== 'asc' ? 'asc' : 'desc'; pgUI.sort = k; rr(); }));
+  main.querySelectorAll('tr[data-pgk]').forEach(tr => tr.addEventListener('click', () => pgDetail(tr.dataset.pgk, wk)));
+  main.querySelector('#pg-imp')?.addEventListener('click', () => {
+    const st = main.querySelector('#pg-imp-st');
+    let data; try { data = JSON.parse(main.querySelector('#pg-json').value); } catch { st.textContent = 'Texte JSON illisible.'; st.className = 'sc-lo'; return; }
+    const days = Object.entries(data || {}).filter(([d, v]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && v && Array.isArray(v.rows) && v.rows.every(r => Array.isArray(r) && r.length >= 7));
+    if (!days.length) { st.textContent = 'Aucun jour valide trouvé.'; st.className = 'sc-lo'; return; }
+    for (const [d, v] of days) statsState.days[d] = {rows: v.rows.map(r => [+r[0], String(r[1] ?? ''), +r[2] || 0, +r[3] || 0, +r[4] || 0, cents(+r[5] || 0), cents(+r[6] || 0)]), src: v.src || 'mypulse', at: Date.now(), by: who(Sync.email()) || 'local'};
+    const old = addDaysIso(pgDay(), -PG.keep); for (const d of Object.keys(statsState.days)) if (d < old) delete statsState.days[d];
+    saveStats(); toast(`${plural(days.length, 'jour importé', 'jours importés')} (${days.map(([d]) => fmtDayFr(d)).join(', ')}).`); rr();
+  });
+  main.querySelector('#pg-min-save')?.addEventListener('click', () => { const v = Math.round(+main.querySelector('#pg-min').value); if (!(v >= 1)) return toast('Seuil invalide.', true); (coachState.cfg ||= {}).pgMin = v; saveCoach(); toast(`Seuil enregistré : ${v} offres proposées par fenêtre.`); rr(); });
+  // Début et fin des cycles figés une fois la page affichée (jamais pendant le rendu)
+  const list = pgUI.pending; pgUI.pending = null;
+  if (list && list.length) setTimeout(() => { if (pgFreeze(list)) { pgClear(); } }, 0);
+}
+function pgDetail(k, wk) {
+  const roster = coachRoster(wk), cyc = pgCycles(wk).find(c => c.k === k), e = cyc ? pgEval(cyc, roster) : null;
+  const pers = pgPeriods(), per = pers.find(p => p.id === pgUI.per), R = pgPeriodRank(per, roster), r = R ? R.rows.get(k) : null;
+  const name = (cyc && cyc.name) || (r && (roster.get(k) || r.name)) || k;
+  const pctRow = (lab, a, b) => `<tr><td>${lab}</td><td class="num">${a == null ? '—' : nf(a, 0, 0)}</td><td class="num">${b == null ? '—' : nf(b, 0, 0)}</td><td></td></tr>`;
+  let body = '';
+  if (r) body += `<h4 style="margin:4px 0 6px">Classement · ${esc(per.label)}</h4>
+    <p class="hint" style="margin:0 0 10px">${r.rank ? `Rang <b>${r.rank}</b> sur ${r.of} chatteurs ${r.pf === 'of' ? 'OnlyFans' : 'MYM'} éligibles · score <b>${nf(r.sc.s, 1, 1)}/100</b> (percentiles : unlock ${nf(r.sc.pu, 0, 0)}, Golden ${nf(r.sc.pg, 0, 0)}, CA ${nf(r.sc.pc, 0, 0)})` : esc(r.why ? r.why.label : 'Pas de score')} · ${nf(r.m.off, 0, 0)} offres proposées, ${nf(r.m.sold, 0, 0)} vendues, ${nf(r.m.msgs, 0, 0)} messages, CA ${pgCaTxt(r.m)}.</p>`;
+  if (e) {
+    const b = e.bm, a = e.am, bar = e.bar, run = e.aWhy && e.aWhy.code === 'run', V = run ? null : a;   // fenêtre après en cours : pas de variation
+    body += `<h4 style="margin:12px 0 6px">Cycle de coaching · ${esc(planWeekLabel(wk))}${cyc.sups.length ? ` · ${esc(cyc.sups.join(', '))}` : ''}</h4>
+      <p class="hint" style="margin:0 0 8px">Démarrage le <b>${esc(fmtDayFr(cyc.start))}</b> (jour exclu). Avant : <b>${esc(fmtRange(e.win.b.from, e.win.b.to))}</b> · après : <b>${esc(fmtRange(e.win.a.from, e.win.a.to))}</b>${e.aWhy && e.aWhy.code === 'run' ? ` (en cours : ${plural(e.aDays || 0, 'jour disponible', 'jours disponibles')} sur 7)` : ''}. Heure de Paris. Seuil : ${e.min} offres proposées par fenêtre.</p>
+      <div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Indicateur</th><th class="num">Avant</th><th class="num">Après${run ? ` <span class="muted" style="font-weight:400">(${e.aDays || 0} j sur 7, provisoire)</span>` : ''}</th><th class="num">Variation</th></tr></thead><tbody>
+        <tr><td>Offres proposées</td><td class="num">${b ? nf(b.off, 0, 0) : '—'}</td><td class="num">${a ? nf(a.off, 0, 0) : '—'}</td><td class="num">${b && V ? (V.off - b.off > 0 ? '+' : V.off < b.off ? '−' : '') + nf(Math.abs(V.off - b.off), 0, 0) : ''}</td></tr>
+        <tr><td>Offres vendues</td><td class="num">${b ? nf(b.sold, 0, 0) : '—'}</td><td class="num">${a ? nf(a.sold, 0, 0) : '—'}</td><td class="num">${b && V ? (V.sold - b.sold > 0 ? '+' : V.sold < b.sold ? '−' : '') + nf(Math.abs(V.sold - b.sold), 0, 0) : ''}</td></tr>
+        <tr><td><b>Unlock rate</b> <span class="muted">(vendues ÷ proposées)</span></td><td class="num">${b ? pgPctTxt(b.u) : '—'}</td><td class="num">${a ? pgPctTxt(a.u) : '—'}</td><td class="num">${b && V ? pgPtsTxt(b.u, V.u) : ''}</td></tr>
+        <tr><td>Messages envoyés</td><td class="num">${b ? nf(b.msgs, 0, 0) : '—'}</td><td class="num">${a ? nf(a.msgs, 0, 0) : '—'}</td><td></td></tr>
+        <tr><td><b>Golden Ratio</b> <span class="muted">(proposées pour 100 messages)</span></td><td class="num">${b ? pgPctTxt(b.g) : '—'}</td><td class="num">${a ? pgPctTxt(a.g) : '—'}</td><td class="num">${b && V ? pgPtsTxt(b.g, V.g) : ''}</td></tr>
+        <tr><td><b>CA total</b> <span class="muted">(PPV + tips)</span></td><td class="num">${b ? pgCaTxt(b) : '—'}</td><td class="num">${a ? pgCaTxt(a) : '—'}</td><td class="num">${b && V && b.c != null && V.c != null && (!V.cur || !b.cur || V.cur === b.cur) ? `${V.c - b.c >= 0 ? '+' : '−'}${nf(Math.abs(V.c - b.c), 0, 0)} ${pgCurOf(e.pf)}` : ''}</td></tr>
+        ${pctRow('Percentile unlock', e.sb && e.sb.pu, e.sa && e.sa.pu)}${pctRow('Percentile Golden Ratio', e.sb && e.sb.pg, e.sa && e.sa.pg)}${pctRow('Percentile CA', e.sb && e.sb.pc, e.sa && e.sa.pc)}
+        <tr><td><b>Score</b></td><td class="num">${e.sb ? pgScTxt(e.sb) : esc(e.bWhy ? e.bWhy.label : '—')}</td><td class="num">${e.sa ? pgScTxt(e.sa) : esc(e.aWhy ? e.aWhy.label : '—')}</td><td class="num">${pgDeltaTxt(e.delta)}</td></tr>
+      </tbody></table></div>
+      <p class="hint" style="margin:8px 0 0;font-size:12px">${bar ? `Barème de référence : ${plural(bar.n, 'chatteur', 'chatteurs')} ${e.pf === 'of' ? 'OnlyFans' : 'MYM'} éligibles du ${esc(fmtRange(e.win.b.from, e.win.b.to))}${e.c.rec && e.c.rec.bk ? `, figé le ${esc(new Date(((coachState.pg || {}).bars || {})[e.c.rec.bk]?.at || Date.now()).toLocaleDateString('fr-FR'))}` : ' (sera figé à l’affichage par un superviseur ou la Direction)'} ; appliqué aux deux fenêtres.` : 'Pas de barème pour ce cycle.'} ${e.st.more ? esc(e.st.more) + '.' : ''} ${esc(PG_RULES_TXT)}</p>`;
+  }
+  // Historique : tous les cycles enregistrés de ce chatteur
+  const hist = Object.entries((coachState.pg || {}).cycles || {}).filter(([, c]) => c.k === k).sort((x, y) => y[1].wk.localeCompare(x[1].wk));
+  if (hist.length) body += `<h4 style="margin:14px 0 6px">Tous ses cycles</h4><div class="tbl-wrap" style="max-height:none"><table class="sui-table"><thead><tr><th>Semaine</th><th>Superviseur</th><th class="num">Avant</th><th class="num">Après</th><th class="num">Évolution</th><th>Statut</th></tr></thead><tbody>${hist.map(([, c]) => {
+    const ev = pgEval({id: `${c.wk}|${c.k}`, k: c.k, name: c.name, pid: c.pid, wk: c.wk, start: c.start, sups: c.sups || [], rec: c}, roster);
+    return `<tr data-pgwk="${esc(c.wk)}" style="cursor:pointer"><td>${esc(planWeekLabel(c.wk))}</td><td>${esc((c.sups || []).join(', '))}</td><td class="num">${pgScTxt(ev.sb)}</td><td class="num">${ev.aWhy && ev.aWhy.code === 'run' ? '<span class="muted">en cours</span>' : pgScTxt(ev.sa)}</td><td class="num">${pgDeltaTxt(ev.delta)}</td><td>${pgStTxt(ev.st)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="max-width:760px"><h3>${esc(name)}</h3>${body || '<p class="hint">Aucune donnée.</p>'}<div class="acts"><button class="btn primary" data-a="0" type="button">Fermer</button></div></div>`;
+  bg.addEventListener('click', ev => { if (ev.target === bg || ev.target.closest('[data-a]')) return bg.remove(); const t = ev.target.closest('[data-pgwk]'); if (t) { bg.remove(); coachUI.week = t.dataset.pgwk; render(); } });
+  bg.addEventListener('keydown', ev => { if (ev.key === 'Escape') bg.remove(); });
+  document.body.appendChild(bg); bg.querySelector('[data-a]').focus();
+}
+
 function coachModeHTML(wk) {
   // Deux parties seulement (demande du 03/12) : Suivi global (planning des sups) et Suivi français. L'ancien suivi global
   // (calendrier des feedbacks, 164 chatteurs) et les maillons faibles ne sont plus affichés ; leurs données restent en base.
   const m = coachModeOf(), me = mySup(), W = cpWeek(wk), mineN = me && W && W.sups && W.sups[me.id] ? (W.sups[me.id].items || []).length : 0;
   const nFr = Object.values(cpFrWeek(wk)).reduce((n, F) => n + F.items.length, 0);
   return `<nav class="pswitch kmode" aria-label="Partie du suivi">
-    <button type="button" class="psw gl ${m !== 'fr' ? 'on' : ''}" data-kmode="plan"><span class="psw-b">★</span><span class="psw-t">Suivi global<small>${W ? (W.status === 'validated' ? (me ? plural(mineN, 'chatteur', 'chatteurs') + ' pour vous cette semaine' : 'répartition validée') : 'répartition en brouillon') : 'répartition pas encore faite'}</small></span></button>
+    <button type="button" class="psw gl ${m !== 'fr' && m !== 'prog' ? 'on' : ''}" data-kmode="plan"><span class="psw-b">★</span><span class="psw-t">Suivi global<small>${W ? (W.status === 'validated' ? (me ? plural(mineN, 'chatteur', 'chatteurs') + ' pour vous cette semaine' : 'répartition validée') : 'répartition en brouillon') : 'répartition pas encore faite'}</small></span></button>
+    <button type="button" class="psw pgm ${m === 'prog' ? 'on' : ''}" data-kmode="prog"><span class="psw-b">↗</span><span class="psw-t">Classement & progression<small>score /100 · avant / après coaching</small></span></button>
     <button type="button" class="psw fr ${m === 'fr' ? 'on' : ''}" data-kmode="fr"><span class="psw-b">FR</span><span class="psw-t">Suivi français<small>${plural(nFr, 'chatteur', 'chatteurs')} cette semaine</small></span></button></nav>`;
 }
 // Partie affichée : « fr » ou « plan » (Suivi global) ; « global » ne sert plus qu'à la recherche des fiches chatters
 function coachModeOf() {
   const m = coachUI.mode || (myFrReal() && !mySupReal() && !Sync.canDirect() ? 'fr' : 'plan');
-  return m === 'fr' ? 'fr' : m === 'global' && coachUI.gtab === 'fiches' ? 'fiches' : 'plan';
+  return m === 'fr' ? 'fr' : m === 'prog' ? 'prog' : m === 'global' && coachUI.gtab === 'fiches' ? 'fiches' : 'plan';
 }
 function bindCoachMode(main) {
   main.querySelectorAll('[data-kmode]').forEach(b => b.addEventListener('click', () => { coachUI.mode = b.dataset.kmode; render(); }));
@@ -9940,13 +10297,13 @@ function bindCoachMode(main) {
   main.querySelector('#k-as-off')?.addEventListener('click', () => set(''));
 }
 function renderCoaching(main) {
-  cpMemo.clear();
+  cpMemo.clear(); pgClear();
   const wk = coachUI.week ||= mondayOf(isoOf(new Date()));
   if (Sync.canDirect() && glCanSync() && wk === glWeekNow() && coachUI.giveBackWk !== wk) { coachUI.giveBackWk = wk; const n = frGiveBack(wk); if (n) { saveCoach(); setTimeout(() => toast(`${plural(n, 'maillon faible rendu', 'maillons faibles rendus')} à son superviseur : chacun garde au moins ${frWeakMin()} maillons faibles.`), 300); } }
   const W = coachState.weeks[wk];
   const head = `<div class="top"><h1><span class="pbadge lg coach" aria-hidden="true">★</span><span>Suivi des chatters</span></h1>
     <div class="picker viewpick"><button class="btn ghost small-btn" id="kw-prev" type="button" aria-label="Semaine précédente">‹</button>
-      <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), mondayOf(isoOf(new Date())), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
+      <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), ...Object.keys(cpState().weeks || {}), mondayOf(isoOf(new Date())), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="kw-next" type="button" aria-label="Semaine suivante">›</button></div></div>`
     + coachAsHTML() + coachModeHTML(wk);
   const mode = coachModeOf();
@@ -9956,6 +10313,7 @@ function renderCoaching(main) {
     main.querySelectorAll('[data-kback]').forEach(b => b.addEventListener('click', () => { coachUI.mode = 'plan'; coachUI.cpView = b.dataset.kback; render(); window.scrollTo(0, 0); }));
     return;
   }
+  if (mode === 'prog') { main.innerHTML = head + pgPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindPg(main, wk); return; }
   if (mode === 'fr') { main.innerHTML = head + cpPageHTML(wk, true); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return; }
   main.innerHTML = head + cpPageHTML(wk); bindCoachHead(wk); bindCoachMode(main); bindCp(main, wk); return;
   setTimeout(() => bindCoachMode(main));
@@ -10334,14 +10692,14 @@ function bindCoachDecisions(main, wk) {
    Trois blocs sont partagés : « periods » (chatters OF + MYM), « settings » (paramètres de notation), « asv ».
    ===================================================================== */
 const Sync = (() => {
-  const KEYS = ['periods', 'settings', 'asv', 'asvcfg', 'planning', 'plancfg', 'suivi', 'cams', 'coaching'];
-  const OPTIONAL = new Set(['planning', 'plancfg', 'suivi', 'cams', 'coaching']);   // lignes ajoutées par un script SQL plus récent
+  const KEYS = ['periods', 'settings', 'asv', 'asvcfg', 'planning', 'plancfg', 'suivi', 'cams', 'coaching', 'stats'];
+  const OPTIONAL = new Set(['planning', 'plancfg', 'suivi', 'cams', 'coaching', 'stats']);   // lignes ajoutées par un script SQL plus récent
   const missing = new Set();
   // Paramètres de notation et réglages ASV : modifiables uniquement par les administrateurs (vérifié aussi côté Supabase)
-  const PROTECTED = new Set(['settings', 'asvcfg', 'plancfg']);
+  const PROTECTED = new Set(['settings', 'asvcfg', 'plancfg', 'stats']);
   let isAdmin = true, rolesConfigured = false, admins = [], noCfgRow = false, direction = [], isDirection = false, directionConfigured = false;
   const LS_CFG = 'rca.sync.cfg', LS_SES = 'rca.sync.session', LS_META = 'rca.sync.meta';
-  const EMPTY = {periods: [], settings: {}, asv: {models: [], entries: []}, asvcfg: {}, planning: {weeks: {}, chatters: {}}, plancfg: {}, suivi: {weeks: {}}, cams: {items: {}}, coaching: {weeks: {}, links: {}}};
+  const EMPTY = {periods: [], settings: {}, asv: {models: [], entries: []}, asvcfg: {}, planning: {weeks: {}, chatters: {}}, plancfg: {}, suivi: {weeks: {}}, cams: {items: {}}, coaching: {weeks: {}, links: {}}, stats: {days: {}}};
   const clone = o => JSON.parse(JSON.stringify(o ?? null));
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   let session = lsGet(LS_SES, null);
@@ -10354,7 +10712,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612093;
+  const APP_BUILD = 202612101;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
@@ -10390,6 +10748,7 @@ const Sync = (() => {
     if (key === 'suivi') return clone(suiviState);
     if (key === 'cams') return clone(camsState);
     if (key === 'coaching') return clone(coachState);
+    if (key === 'stats') return clone(statsState);
     if (key === 'plancfg') return clone(planCfgSaved || {});
     return clone({models: asvState.models, entries: asvState.entries});
   }
@@ -10413,6 +10772,8 @@ const Sync = (() => {
       const o = {...(isObj2(data) ? data : {}), weeks: (data && data.weeks) || {}, links: (data && data.links) || {}}; delete o.localNotes;
       if (coachState.localNotes) o.localNotes = coachState.localNotes;
       syncInPlace(coachState, o); lsSet(LS_COACH, coachState);
+    } else if (key === 'stats') {
+      syncInPlace(statsState, {...(isObj2(data) ? data : {}), days: (data && data.days) || {}}); lsSet(LS_STATS, statsState);
     } else if (key === 'cams') {
       syncInPlace(camsState, {...(isObj2(data) ? data : {}), items: (data && data.items) || {}}); lsSet(LS_CAMS, camsState);
     } else if (key === 'suivi') {
@@ -10429,9 +10790,9 @@ const Sync = (() => {
       lsSet(LS_ASV, asvState);
     }
   }
-  const hasLocal = key => key === 'periods' ? store.periods.length > 0 : key === 'asv' ? asvState.models.length > 0 || asvState.entries.length > 0
+  const hasLocal = key => key === 'stats' ? Object.keys(statsState.days).length > 0 : key === 'periods' ? store.periods.length > 0 : key === 'asv' ? asvState.models.length > 0 || asvState.entries.length > 0
     : key === 'planning' ? Object.keys(planState.weeks).length > 0 : key === 'plancfg' ? !!planCfgSaved : key === 'suivi' ? Object.keys(suiviState.weeks).length > 0 : key === 'cams' ? Object.keys(camsState.items).length > 0 : key === 'coaching' ? Object.keys(coachState.weeks).length > 0 || Object.keys(coachState.links).length > 0 : true;
-  const remoteEmpty = (key, d) => key === 'coaching' ? !d || (!Object.keys(d.weeks || {}).length && !Object.keys(d.links || {}).length) : key === 'cams' ? !d || !Object.keys(d.items || {}).length : key === 'suivi' ? !d || !Object.keys(d.weeks || {}).length : key === 'planning' ? !d || !Object.keys(d.weeks || {}).length : key === 'plancfg' ? !d || (!(d.models || []).length && !Object.keys(d.launches || {}).length && !Object.keys(d.promos || {}).length) : key === 'periods' ? !Array.isArray(d) || !d.length : key === 'asv' ? !d || (!(d.models || []).length && !(d.entries || []).length) : key === 'asvcfg' ? !d || !Object.keys(d).length : !d || !d.of;
+  const remoteEmpty = (key, d) => key === 'stats' ? !d || !Object.keys(d.days || {}).length : key === 'coaching' ? !d || (!Object.keys(d.weeks || {}).length && !Object.keys(d.links || {}).length) : key === 'cams' ? !d || !Object.keys(d.items || {}).length : key === 'suivi' ? !d || !Object.keys(d.weeks || {}).length : key === 'planning' ? !d || !Object.keys(d.weeks || {}).length : key === 'plancfg' ? !d || (!(d.models || []).length && !Object.keys(d.launches || {}).length && !Object.keys(d.promos || {}).length) : key === 'periods' ? !Array.isArray(d) || !d.length : key === 'asv' ? !d || (!(d.models || []).length && !(d.entries || []).length) : key === 'asvcfg' ? !d || !Object.keys(d).length : !d || !d.of;
 
   /* ---------- Fusion à trois (base commune, local, distant) ---------- */
   function mergeById(b = [], l = [], r = []) {
@@ -10471,7 +10832,7 @@ const Sync = (() => {
     if (key === 'settings') return preferRemote ? r : {of: pick(b.of, l.of, r.of), mym: pick(b.mym, l.mym, r.mym)};
     if (key === 'asvcfg') return preferRemote ? r : pick(b, l, r);
     if (key === 'plancfg') return preferRemote ? r : pick(b, l, r);
-    if (key === 'planning' || key === 'suivi' || key === 'cams' || key === 'coaching') return deepMerge(b, l, r);
+    if (key === 'planning' || key === 'suivi' || key === 'cams' || key === 'coaching' || key === 'stats') return deepMerge(b, l, r);
     return {models: mergeById(b.models, l.models, r?.models), entries: mergeById(b.entries, l.entries, r?.entries)};
   }
 
