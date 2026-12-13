@@ -780,6 +780,9 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .ptab.today{background:rgba(250,204,21,.16);border-color:rgba(250,204,21,.75)!important;box-shadow:inset 0 -3px 0 #facc15}.ptab.today b,.ptab.today span{color:#fde68a}.ptab.today.on{background:rgba(250,204,21,.28)}
 .g-dsprow .g-track{height:62px;background:none;border:1px dashed rgba(167,139,250,.35)}.g-dsprow .g-name{color:#c4b5fd}
 .g-dspm{position:absolute;top:3px;transform:translateX(-50%);display:flex;flex-direction:column;gap:2px;padding:4px 7px;border-radius:8px;background:rgba(167,139,250,.16);border:1px solid rgba(167,139,250,.55);font-size:11px;white-space:nowrap;z-index:1}
+.g-svrow .g-track{height:54px;background:none;border:1px dashed rgba(56,189,248,.3)}.g-svrow .g-name{color:#7dd3fc}
+.g-sv{position:absolute;height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;box-sizing:border-box;border-radius:6px;background:color-mix(in srgb,var(--pc) 18%,transparent);border:1px solid var(--pc);border-left-width:3px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:1}
+.g-sv i{font-style:normal;font-size:9.5px;color:var(--pc);opacity:.9}.g-sv small{font-weight:500;color:#fbbf24}.g-sv.rep{border-style:dashed}.g-sv.miss{background:rgba(239,68,68,.18);border-color:var(--red);color:var(--red)}
 .g-dspm.r{transform:translateX(-100%)}.g-dspm.l{transform:none}.g-dspm b{font-size:11.5px;color:#ddd6fe}.g-dspm span{display:flex;align-items:center;gap:4px;font-weight:700}.g-dspm i{width:7px;height:7px;border-radius:2px;background:var(--pc)}.g-dspm small{font-weight:500;color:var(--faint)}
 .g-dline{position:absolute;top:-3px;bottom:-3px;width:0;border-left:2px dashed rgba(167,139,250,.55);z-index:1}
 .g-dspb{position:absolute;top:50%;transform:translate(4px,-50%);z-index:2;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:99px;background:#1e1b2e;border:1.5px solid var(--pc);white-space:nowrap}.g-dspb.r{transform:translate(calc(-100% - 4px),-50%)}
@@ -5767,15 +5770,26 @@ function supPlanHTML() {
     return `<div class="pfc" style="--pc:${SUP_PF[k].color}"><div class="pfc-h"><span class="pfc-t">${SUP_PF[k].label}</span><b>${l.length}</b><span class="muted">${l.length > 1 ? 'superviseurs' : 'superviseur'}</span></div>
       ${dpf && dspActive() ? `<div class="pfc-dsp">🎯 Dispatch ${[0, 1, 2, 3].map(sl => { const w = dspWho(dpf, sl, ddate); return `<span><b>${dspHour(sl)}h</b> ${w.sup ? esc(w.sup.name) : '—'}</span>`; }).join('')}</div>` : ''}
       <div class="pfc-l">${l.length ? l.map(r => `<span class="pfc-p"><span class="g-dot" style="background:${r.s.color}"></span><strong>${esc(r.s.name)}</strong><span class="pfc-h2">${esc(r.own.label)}</span>${supExOf(r.s, dDate) != null ? '<span class="sfx" title="Horaire exceptionnel ce jour-là">exceptionnel</span>' : ''}${r.s.focusDays && r.s.focusDays[d] ? '<span class="sfx">ce jour</span>' : ''}</span>`).join('') : '<span class="muted">Personne</span>'}</div></div>`; };
+  // Ligne « Surveillance » : qui surveille MYM et OnlyFans, heure par heure (remplaçant automatique si le surveillant prévu est OFF)
+  let svHoles = [], svRow = '';
+  try {
+    const lane = (pf, li) => cpSvSegments(dDate, pf).map(x => {
+      const lbl = x.sup ? x.sup.name : 'Personne', rep = x.sup && x.kind === 'auto' && x.name && !cpSameName(x.name, x.sup.name) ? `remplace ${x.name} (${cpSvWhy(x.name, x.bd)})` : x.kind === 'ex' && x.name && x.sup && !cpSameName(x.name, x.sup.name) ? `remplace ${x.name} (exception)` : '';
+      if (!x.sup) svHoles.push(`${pf === 'OF' ? 'OnlyFans' : 'MYM'} ${fmtH(x.from)}-${fmtH(x.to)}`);
+      return `<div class="g-sv${x.sup ? '' : ' miss'}${rep ? ' rep' : ''}" style="top:${3 + li * 25}px;left:${x.from / 24 * 100}%;width:${(x.to - x.from) / 24 * 100}%;--pc:${SUP_PF[pf].color}" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} ${fmtH(x.from)}-${fmtH(x.to)} : ${esc(lbl)}${rep ? ` · ${esc(rep)}` : ''}"><i>${pf === 'OF' ? 'OF' : 'MYM'}</i>${esc(lbl)}${rep ? ` <small>↻ ${esc(rep)}</small>` : ''}</div>`; }).join('');
+    svRow = `<div class="g-row g-svrow"><div class="g-name">👁 Surveillance</div><div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${lane('MYM', 0)}${lane('OF', 1)}${d === today ? `<span class="g-now" style="left:${nowH / 24 * 100}%"></span>` : ''}</div></div>`;
+  } catch (e) { console.error('[Planning] Surveillance', e); }
   const extra = ['REVEAL', ''].filter(k => rows.some(r => r.own && r.own.pf === k));
   return `<div class="stack">
     <section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0">Qui supervise, heure par heure</h2>
       <div class="ptabs" style="margin-left:auto">${PLAN_DAYS.map((x, i) => `<button type="button" class="ptab ${i === d ? 'on' : ''}${i === today && (planUI.week || thisMonday()) === thisMonday() ? ' today' : ''}" data-sd="${i}" style="min-width:58px;padding:5px 8px"><b>${x}</b>${i === today ? '<span>aujourd’hui</span>' : ''}</button>`).join('')}</div></div>
+      ${svHoles.length ? `<div class="alert warn" style="margin-bottom:10px">Pas de surveillant : ${svHoles.map(esc).join(' · ')}. Ajoutez une exception dans Suivi des chatters → Planning des sups → Vue globale.</div>` : ''}
       <div class="pfcs">${card('MYM')}${card('OF')}${extra.map(card).join('')}</div>
       <div class="gantt">
         <div class="g-row g-axis"><div class="g-name"></div><div class="g-track">${ticks.map(t => `<span class="g-tick" style="left:${t / 24 * 100}%">${t}h</span>`).join('')}</div></div>
         ${dspActive() ? `<div class="g-row g-dsprow"><div class="g-name">🎯 Dispatch</div><div class="g-track">${[0, 1, 2, 3].map(sl => { const h = dspHour(sl), date = addDaysIso(planUI.week || thisMonday(), d);
           return `<div class="g-dspm${h >= 20 ? ' r' : h <= 4 ? ' l' : ''}" style="left:${h / 24 * 100}%"><b>${h}h</b>${DSP_PF.map(([pf]) => { const w = dspWho(pf, sl, date); return `<span style="--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}"><i></i>${pf === 'of' ? 'OF' : 'MYM'} ${w.sup ? esc(w.sup.name) : '<em>personne</em>'}${w.kind !== 'ref' && w.sup ? ' <small>(remplace)</small>' : ''}</span>`; }).join('')}</div>`; }).join('')}</div></div>` : ''}
+        ${svRow}
         ${groups.map(g => `<div class="g-sec" style="--pc:${pfOf(g.k).color}"><span>${pfOf(g.k).label}</span><small>${g.rows.length}</small></div>${g.rows.map(ganttRow).join('')}`).join('')}
         <div class="g-sec" style="--pc:#71717a"><span>Présents par heure</span></div>
         ${covRow('MYM', pM, SUP_PF.MYM.color)}${covRow('OnlyFans', pO, SUP_PF.OF.color)}${covRow('Total', all, 'var(--muted)', allWho)}
@@ -9048,19 +9062,62 @@ const cpPresent = (s, date, h) => {
   const pd = (d + 6) % 7, pdate = addDaysIso(date, -1), b = parseShift(supShiftOn(s, pd, pdate));
   return !!(b && !cpOffOn(s, pdate) && !supOnLeave(s, pdate) && b.end > 24 && h + 24 >= b.start && h + 24 < b.end);
 };
-// Nom (ou sup) prévu pour surveiller le bloc T commencé le jour date ; le bloc de 4h est la suite de la nuit de la veille
-function cpSurvSup(T, date, pf) {
-  const dt = T === 4 ? addDaysIso(date, -1) : date, TT = T === 4 ? 22 : T, d = (parseDate(dt).getDay() + 6) % 7;
-  const ov = (cpEx(dt).s || {})[TT + '|' + pf]; if (ov) { const x = supList().find(s => s.id === ov); if (x) return x; }
-  const n = CP_SURV[TT][pf](d); return n ? supList().find(x => cpSameName(x.name, n)) || null : null;
+// Surveillant du bloc T commencé le jour date : exception de la Direction, sinon le nom du tableau CP_SURV ;
+// s'il ne travaille pas sur ce bloc (jour OFF, congé, absent), remplaçant choisi automatiquement parmi les sups présents :
+// le plus d'heures sur le bloc, puis le focus de la plateforme, puis l'accès à la plateforme ; jamais le surveillant de l'autre plateforme.
+// La nuit (bloc 22) va de 21h à 9h : le même remplaçant couvre le bloc de 4h du lendemain.
+const CP_SV_WIN = {10: [9, 15], 16: [15, 21], 22: [21, 33]};
+const cpSvMemo = {on: false, m: new Map()};  // valable le temps d'un rendu (vidé à la fin de la tâche en cours)
+function cpSurvInfo(T, date, pf) {
+  const dt = T === 4 ? addDaysIso(date, -1) : date, TT = T === 4 ? 22 : T, k = TT + '|' + dt + '|' + pf;
+  if (!cpSvMemo.on) { cpSvMemo.on = true; setTimeout(() => { cpSvMemo.on = false; cpSvMemo.m.clear(); }, 0); }
+  if (cpSvMemo.m.has(k)) return cpSvMemo.m.get(k);
+  const d = (parseDate(dt).getDay() + 6) % 7, list = supList(), n = CP_SURV[TT][pf](d) || '';
+  const base = n ? list.find(x => cpSameName(x.name, n)) || null : null;
+  const [a, b] = CP_SV_WIN[TT];
+  const hrs = s => { let c = 0; for (let h = a; h < b; h++) if (cpPresent(s, h >= 24 ? addDaysIso(dt, 1) : dt, h % 24)) c++; return c; };
+  let out;
+  const ov = (cpEx(dt).s || {})[TT + '|' + pf], ovs = ov && list.find(x => x.id === ov);
+  if (ovs) out = {sup: ovs, base, name: n, kind: 'ex'};
+  else if (base && hrs(base) > 0) out = {sup: base, base, name: n, kind: 'ref'};
+  else {
+    const other = pf === 'OF' ? cpSurvInfo(TT, dt, 'MYM').sup : null;
+    const pfOn = s => { const sd = parseShift(supShiftOn(s, d, dt)) ? d : (d + 6) % 7; return supDayFocus(s, sd); };
+    const pick = list.filter(s => !cpTrainee(s) && (!other || s.id !== other.id))
+      .map(s => ({s, h: hrs(s)})).filter(x => x.h > 0)
+      .map(x => ({...x, sc: x.h * 10 + (pfOn(x.s) === pf ? 6 : 0) + (focusKey(x.s.alsoPf) === pf ? 2 : 0)}))
+      .sort((x, y) => y.sc - x.sc || (x.s.order ?? 99) - (y.s.order ?? 99))[0];
+    out = {sup: pick ? pick.s : null, base, name: n, kind: pick ? 'auto' : 'none'};
+  }
+  cpSvMemo.m.set(k, out); return out;
 }
-function cpEffSurv(date, h, pf) {
+function cpSurvSup(T, date, pf) { return cpSurvInfo(T, date, pf).sup; }
+// Surveillant effectif à l'heure h (0-23) du jour date, avec la raison : {sup, kind: 'ref' | 'ex' | 'auto' | 'none', name (prévu au tableau)}
+function cpEffSurvInfo(date, h, pf) {
   const pv = addDaysIso(date, -1), nx = addDaysIso(date, 1);
   const cur = h < 3 ? [22, pv] : h < 9 ? [4, date] : h < 15 ? [10, date] : h < 21 ? [16, date] : [22, date];
   const prev = {4: [16, pv], 10: [4, date], 16: [10, date], 22: [16, cur[1]]}[cur[0]];
   const next = {4: [10, date], 10: [16, date], 16: [22, date], 22: h < 3 ? [4, date] : [4, nx]}[cur[0]];
-  for (const [T, dt] of [cur, next, prev]) { const sup = cpSurvSup(T, dt, pf); if (sup && cpPresent(sup, date, h)) return sup; }
-  return null;
+  const ci = cpSurvInfo(cur[0], cur[1], pf);
+  for (const [T, dt] of [cur, next, prev]) { const i = T === cur[0] && dt === cur[1] ? ci : cpSurvInfo(T, dt, pf); if (i.sup && cpPresent(i.sup, date, h)) return {sup: i.sup, kind: i === ci ? i.kind : 'ref', name: ci.name, bd: cur[0] === 4 ? pv : cur[1]}; }
+  // Dernier recours : un sup présent à cette heure avec le focus de la plateforme (autre que le surveillant de l'autre plateforme)
+  const other = pf === 'OF' ? cpEffSurvInfo(date, h, 'MYM').sup : null, d = (parseDate(date).getDay() + 6) % 7;
+  const alt = supList().find(s => !cpTrainee(s) && (!other || s.id !== other.id) && cpPresent(s, date, h) && supDayFocus(s, parseShift(supShiftOn(s, d, date)) ? d : (d + 6) % 7) === pf);
+  return {sup: alt || null, kind: alt ? 'auto' : 'none', name: ci.name, bd: cur[0] === 4 ? pv : cur[1]};
+}
+const cpEffSurv = (date, h, pf) => cpEffSurvInfo(date, h, pf).sup;
+// Tranches de surveillance d'une journée par plateforme : [{from, to, sup, kind, name}]
+function cpSvSegments(date, pf) {
+  const out = [];
+  for (let h = 0; h < 24; h++) { const i = cpEffSurvInfo(date, h, pf), last = out[out.length - 1];
+    if (last && last.to === h && (last.sup && last.sup.id) === (i.sup && i.sup.id) && last.kind === i.kind) last.to = h + 1; else out.push({from: h, to: h + 1, ...i}); }
+  return out;
+}
+// Pourquoi le surveillant prévu n'est pas là ce jour-là (pour l'afficher)
+function cpSvWhy(name, date) {
+  const s = supList().find(x => cpSameName(x.name, name)); if (!s) return `${name} n’est pas dans la liste`;
+  const d = (parseDate(date).getDay() + 6) % 7;
+  return supOnLeave(s, date) ? `${s.name} en congé` : cpOffOn(s, date) ? `${s.name} absent` : isOff(supShiftOn(s, d, date)) || !parseShift(supShiftOn(s, d, date)) ? `${s.name} OFF` : `${s.name} pas là`;
 }
 // Rôle du sup un jour donné : shift, surveillance, bloc de coaching
 function cpRole(s, d, date) {
@@ -9087,7 +9144,8 @@ function cpRoleTag(s, d, date) {
   let r; try { r = cpRole(s, d, date); } catch { return ''; }
   if (r.off) return '';
   if (r.train) return '<span class="cp-role co" title="En formation : un chatteur une heure sur deux (Suivi des chatters), formation et tâches annexes entre les deux">Formation</span>';
-  const sv = [...new Set(r.surv.map(x => x.pf))].map(pf => `<span class="cp-role sv" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} : unread, coupures, absences">Surveillant ${pf === 'OF' ? 'OF' : 'MYM'}</span>`);
+  const sv = [...new Set(r.surv.map(x => x.pf))].map(pf => { const xs = r.surv.filter(x => x.pf === pf), a = Math.min(...xs.map(x => x.from)), b = Math.max(...xs.map(x => x.to));
+    return `<span class="cp-role sv" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} de ${fmtH(a)} à ${fmtH(b)} : unread, coupures, absences">Surveillant ${pf === 'OF' ? 'OF' : 'MYM'} ${fmtH(a)}-${fmtH(b)}</span>`; });
   const co = r.block ? [`<span class="cp-role co" title="Coaching de ${fmtH(r.block.from)} à ${fmtH(r.block.to)}">Coach ${fmtH(r.block.from)}-${fmtH(r.block.to)}</span>`] : [];
   return [...co, ...sv].join('') || '<span class="cp-role">Suivi</span>';
 }
@@ -9467,6 +9525,7 @@ function cpGlobalHTML(wk, d) {
     return null;
   };
   const chip = s => `<span class="cp-chip" style="--sc:${s.color}"><span class="g-dot" style="background:${s.color}"></span>${esc(s.name)}</span>`;
+  const rep = (h, pf) => { try { const i = cpEffSurvInfo(date, h, pf); return i.sup && i.name && !cpSameName(i.name, i.sup.name) && i.kind !== 'ref' ? `<div class="sub">remplace ${esc(i.name)} (${esc(i.kind === 'ex' ? 'exception' : cpSvWhy(i.name, i.bd))})</div>` : ''; } catch { return ''; } };
   let holes = 0;
   const rows = Array.from({length: 24}, (_, h) => {
     const pres = sups.map(s => ({s, r: at(s, h)})).filter(x => x.r);
@@ -9475,8 +9534,8 @@ function cpGlobalHTML(wk, d) {
     if (!svM.length || !svO.length) holes++;
     return `<tr class="${disp ? (prep ? 'cp-dp' : 'cp-mp') : 'cp-co'} ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td>
       <td>${disp ? `<b>${prep ? 'Préparation du dispatch' : 'Lancement des chatteurs'}</b>` : '<b>Coaching</b>'}</td>
-      <td>${svM.length ? svM.map(x => chip(x.s)).join('') : '<span class="cp-miss">Personne</span>'}</td>
-      <td>${svO.length ? svO.map(x => chip(x.s)).join('') : '<span class="cp-miss">Personne</span>'}</td>
+      <td>${svM.length ? svM.map(x => chip(x.s)).join('') + rep(h, 'MYM') : '<span class="cp-miss">Personne</span>'}</td>
+      <td>${svO.length ? svO.map(x => chip(x.s)).join('') + rep(h, 'OF') : '<span class="cp-miss">Personne</span>'}</td>
       <td><b>${co.length}</b> ${co.map(x => chip(x.s)).join('')}${other.length ? `<div class="sub">${disp ? 'au dispatch' : 'notes, 2e passages'} : ${other.map(x => esc(x.s.name)).join(', ')}</div>` : ''}</td></tr>`;
   });
   return `${holes ? `<div class="alert warn" style="margin-bottom:10px">${plural(holes, 'heure', 'heures')} ce jour-là sans surveillant MYM ou sans surveillant OF (en rouge ci-dessous).</div>` : '<div class="alert ok" style="margin-bottom:10px">Un surveillant MYM et un surveillant OF à chaque heure de la journée.</div>'}
@@ -9488,8 +9547,9 @@ function cpExHTML(wk, d) {
   const date = addDaysIso(wk, d), ex = cpEx(date), sups = supList(), dd = (parseDate(date).getDay() + 6) % 7;
   const working = sups.filter(s => parseShift(supShiftOn(s, dd, date)) && !supOnLeave(s, date));
   const blocks = [[10, 'Journée (à partir de 9h)'], [16, 'Après-midi (à partir de 15h)'], [22, 'Nuit (à partir de 21h)']];
-  const sel = (T, pf) => { const base = CP_SURV[T][pf](dd), cur = (ex.s || {})[T + '|' + pf] || '';
-    return `<select data-cpex="${T}|${pf}"><option value="">Habituel : ${esc(base || '—')}</option>${working.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(supShiftOn(s, dd, date))})</option>`).join('')}</select>`; };
+  const sel = (T, pf) => { const base = CP_SURV[T][pf](dd), cur = (ex.s || {})[T + '|' + pf] || '', inf = cpSurvInfo(T, date, pf);
+    const dflt = inf.kind === 'auto' ? `Automatique : ${inf.sup.name} (${cpSvWhy(base, date)})` : inf.kind === 'none' ? `Personne (${cpSvWhy(base, date)})` : `Habituel : ${base || '—'}`;
+    return `<select data-cpex="${T}|${pf}"><option value="">${esc(dflt)}</option>${working.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(supShiftOn(s, dd, date))})</option>`).join('')}</select>`; };
   const n = Object.keys(ex.s || {}).length + Object.keys(ex.off || {}).length;
   return `<details class="panel" ${n ? 'open' : ''} style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Exceptions du ${esc(fmtDayFr(date))}${n ? ` · ${n}` : ''} <span class="muted" style="font-weight:400">(un sup absent, un surveillant remplacé)</span></summary>
     <div class="tbl-wrap" style="max-height:none;margin-top:10px"><table class="cp-rep"><thead><tr><th>Surveillance</th><th>MYM</th><th>OnlyFans</th></tr></thead><tbody>
