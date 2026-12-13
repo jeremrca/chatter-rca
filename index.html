@@ -5941,7 +5941,8 @@ const FR_SEED = [
   {id: 'fr-kenzo', name: 'Kenzo', mym: ['Amandine', 'Candice', 'Steffy', 'Thais']}
 ];
 // Subs français ajoutés après coup (gardés tant que personne ne les a enregistrés via « Modifier ») : James (07/12/2026), toutes les modèles, de nuit
-const FR_ADD = {'fr-james': {name: 'James', order: 3, models: {}}};
+// Johan (13/12/2026) : superviseuse en formation, 14h-0h heure française, off le dimanche, toutes les modèles
+const FR_ADD = {'fr-james': {name: 'James', order: 3, models: {}}, 'fr-johan': {name: 'Johan', order: 4, models: {}, email: 'zhodebrian@gmail.com'}};
 function frSups() {
   if (planState.frSups) { const miss = Object.keys(FR_ADD).filter(id => !planState.frSups[id]); return miss.length ? {...planState.frSups, ...Object.fromEntries(miss.map(id => [id, JSON.parse(JSON.stringify(FR_ADD[id]))]))} : planState.frSups; }
   const byName = {}; for (const m of storedModels()) byName[`${m.group}|${normName(m.name)}`] = m.id;
@@ -9065,6 +9066,7 @@ function cpEffSurv(date, h, pf) {
 function cpRole(s, d, date) {
   const sh = parseShift(supShiftOn(s, d, date));
   if (!sh || supOnLeave(s, date) || cpOffOn(s, date)) return {off: true};
+  if (cpTrainee(s)) return {sh, surv: [], block: null, blocks: [], pf: supDayFocus(s, d) || supFocus(s) || '', train: true};
   const surv = [];
   for (let h = Math.floor(sh.start); h < Math.ceil(sh.end); h++) {
     const hh = h % 24, hdate = h >= 24 ? addDaysIso(date, 1) : date;
@@ -9084,6 +9086,7 @@ function cpRole(s, d, date) {
 function cpRoleTag(s, d, date) {
   let r; try { r = cpRole(s, d, date); } catch { return ''; }
   if (r.off) return '';
+  if (r.train) return '<span class="cp-role co" title="En formation : un chatteur une heure sur deux (Suivi des chatters), formation et tâches annexes entre les deux">Formation</span>';
   const sv = [...new Set(r.surv.map(x => x.pf))].map(pf => `<span class="cp-role sv" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} : unread, coupures, absences">Surveillant ${pf === 'OF' ? 'OF' : 'MYM'}</span>`);
   const co = r.block ? [`<span class="cp-role co" title="Coaching de ${fmtH(r.block.from)} à ${fmtH(r.block.to)}">Coach ${fmtH(r.block.from)}-${fmtH(r.block.to)}</span>`] : [];
   return [...co, ...sv].join('') || '<span class="cp-role">Suivi</span>';
@@ -9226,7 +9229,14 @@ const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : iso
 // Subs français : 5 chatteurs par semaine, au moins 3 jours sur leurs modèles et sur leurs shifts (index PLAN_SHIFTS : 2 = 16h-22h, 3 = 22h-4h)
 // James (08/12/2026) : horaires qui changent, grille de 24 h tous les jours (0h → 24h du jour même, h0/h1), pas de jour off,
 // toutes les modèles, un chatteur choisi est recopié sur tous les jours de la semaine (dup), liste de conseils par catégories (reco).
-const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}, 'fr-james': {n: 6, shifts: [0, 1, 2, 3], h0: 0, h1: 24, off: [], dup: true, reco: true}};
+const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}, 'fr-james': {n: 6, shifts: [0, 1, 2, 3], h0: 0, h1: 24, off: [], dup: true, reco: true},
+  // Johan : en formation, un chatteur une heure sur deux (alt), un seul par heure (max), heures impaires = formation et tâches annexes
+  'fr-johan': {n: 5, shifts: [1, 2, 3], h0: 14, h1: 24, off: [6], dup: true, reco: true, alt: true, max: 1}};
+// Heure de coaching d'une grille « une heure sur deux » (les autres : formation, tâches annexes)
+const cpFrCoachH = (cfg, h) => !cfg.alt || (h - (cfg.h0 ?? CP_FR_H0)) % 2 === 0;
+const cpFrMax = cfg => cfg.max || CP_FR_MAX;
+// Superviseur du planning qui est en fait un sub français en formation (même nom) : pas de blocs de coaching automatiques
+const cpTrainee = s => !!s && Object.entries(CP_FR).some(([id, c]) => c.alt && frSups()[id] && cpSameName(frSups()[id].name, s.name));
 const cpFrList = () => frList().filter(f => CP_FR[f.id]);
 /* ---------- Subs français : planning fait par eux-mêmes (depuis le 03/12/2026) ----------
    Leurs horaires changent d'un jour à l'autre : ils remplissent eux-mêmes une grille de 12h à 5h du matin.
@@ -9499,22 +9509,23 @@ function cpFrMix(wk, fid) { const n = {new: 0, weak: 0, strong: 0, mid: 0}; for 
 const cpFrNight = d => `nuit du ${CP_DAYS[d].toLowerCase()} au ${CP_DAYS[(d + 1) % 7].toLowerCase()}`;
 function cpFrGridHTML(wk, f, d) {
   const P = cpFrp(wk, f.id), can = cpFrCan(f), rows = [], date = addDaysIso(wk, d), cfg = CP_FR[f.id] || {};
-  if ((cfg.off || []).includes(d)) return `<p class="hint" style="margin:0">${esc(f.name)} est en off la ${esc(cpFrNight(d))} : pas de coaching.</p>`;
+  if ((cfg.off || []).includes(d)) return `<p class="hint" style="margin:0">${esc(f.name)} est en off ${(cfg.h1 ?? CP_FR_H1) <= 24 ? 'le ' + esc(CP_DAYS[d].toLowerCase()) : 'la ' + esc(cpFrNight(d))} : pas de coaching.</p>`;
   const nowH = isoOf(new Date()) === date ? new Date().getHours() : isoOf(new Date()) === addDaysIso(date, 1) ? new Date().getHours() + 24 : -1;
   let n = 0;
   for (let h = cfg.h0 ?? CP_FR_H0; h < (cfg.h1 ?? CP_FR_H1); h++) {
     const cur = ((P && P.slots) || {})[`${d}|${h}`] || []; if (cur.length) n++;
     const at = cpFrPlanAt(wk, d, h);
+    if (!cpFrCoachH(cfg, h) && !cur.length) { rows.push(`<tr class="cpfr-empty cpfr-train ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}</td><td><span class="pill">Formation · tâches annexes</span> <span class="muted">(pas une pause)</span></td></tr>`); continue; }
     const cell = cur.map(c => `<div class="cpfr-slot">${cpChatHTML({k: c.k, name: c.name, perf: cpPerf(c.k)}, wk)}${can ? `<button type="button" class="linkbtn" data-cpfrx="${esc(f.id)}|${d}|${h}|${esc(c.k)}" title="Retirer ${esc(c.name)} de cette heure">Retirer</button>${cfg.dup ? ` <button type="button" class="linkbtn" data-cpfrxw="${esc(f.id)}|${esc(c.k)}" title="Retirer ${esc(c.name)} de toutes les nuits à venir de la semaine">Retirer de la semaine</button>` : ''}` : ''}</div>`).join('')
-      + (can && cur.length < CP_FR_MAX ? `<button type="button" class="btn ghost small-btn cpfr-add" data-cpfrh="${esc(f.id)}|${d}|${h}">${cur.length ? '+ 2e chatteur' : '+ Choisir un chatteur'}</button>` : '')
+      + (can && cur.length < cpFrMax(cfg) ? `<button type="button" class="btn ghost small-btn cpfr-add" data-cpfrh="${esc(f.id)}|${d}|${h}">${cur.length ? '+ 2e chatteur' : '+ Choisir un chatteur'}</button>` : '')
       + (!can && !cur.length ? '<span class="muted">—</span>' : '');
     rows.push(`<tr class="${cur.length ? 'cp-co' : 'cpfr-empty'} ${h === nowH ? 'now' : ''}"><td class="cp-h">${fmtH(h)} - ${fmtH(h + 1)}<div class="sub">shift ${esc(PLAN_SHIFTS[at.sh].replace(/ /g, ''))}</div></td><td>${cell}</td></tr>`);
   }
   const wkN = cpFrSlotItems(wk, f.id).length;
   if (cfg.reco) { const m = cpFrMix(wk, f.id);
     const dayT = (cfg.h1 ?? CP_FR_H1) <= 24 ? `${CP_DAYS[d]} ${fmtDayFr(date).replace(/^\S+\s/, '')}, ${(cfg.h1 ?? CP_FR_H1) - (cfg.h0 ?? CP_FR_H0) >= 24 ? 'sur 24 heures, de minuit à minuit' : `de ${fmtH(cfg.h0 ?? CP_FR_H0)} à ${fmtH(cfg.h1 ?? CP_FR_H1)}`} (heure française)` : `${cpFrNight(d)[0].toUpperCase() + cpFrNight(d).slice(1)}, de ${fmtH((cfg.h0 ?? CP_FR_H0) % 24)} à ${fmtH((cfg.h1 ?? CP_FR_H1) % 24)} (heure française)`;
-    return `<p class="hint" style="margin:0 0 6px"><strong>${esc(dayT)}.</strong> ${can ? 'Vos horaires changent : remplissez seulement les heures où vous travaillez. ' : ''}${can ? 'Cliquez sur « Choisir un chatteur » : le site vous propose en premier les chatteurs qu’il conseille, rangés par catégorie. Le chatteur choisi est recopié <strong>à la même heure sur tous les jours de la semaine</strong> où il travaille (à l’heure la plus proche si besoin) : vous le suivez toute la semaine. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`}</p>
-    <p class="hint" style="margin:0 0 8px"><strong>${plural(n, 'heure', 'heures')} ce jour-là · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine</strong> (objectif ${cfg.n} : moitié très bons, moitié nouveaux ou maillons faibles) · très bons ${m.strong} · nouveaux ${m.new} · maillons faibles ${m.weak}${m.mid ? ` · milieu de tableau ${m.mid}` : ''}.${(cfg.off || []).length ? ` Off la ${esc(cfg.off.map(cpFrNight).join(', '))}.` : ''}</p>
+    return `<p class="hint" style="margin:0 0 6px"><strong>${esc(dayT)}.</strong> ${cfg.alt ? 'Un chatteur une heure sur deux ; entre les deux : formation et tâches annexes (pas une pause). ' : can ? 'Vos horaires changent : remplissez seulement les heures où vous travaillez. ' : ''}${can ? 'Cliquez sur « Choisir un chatteur » : le site vous propose en premier les chatteurs qu’il conseille, rangés par catégorie. Le chatteur choisi est recopié <strong>à la même heure sur tous les jours de la semaine</strong> où il travaille (à l’heure la plus proche si besoin) : vous le suivez toute la semaine. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`}</p>
+    <p class="hint" style="margin:0 0 8px"><strong>${plural(n, 'heure', 'heures')} ce jour-là · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine</strong> (objectif ${cfg.n} : moitié très bons, moitié nouveaux ou maillons faibles) · très bons ${m.strong} · nouveaux ${m.new} · maillons faibles ${m.weak}${m.mid ? ` · milieu de tableau ${m.mid}` : ''}.${(cfg.off || []).length ? ` Off ${(cfg.h1 ?? CP_FR_H1) <= 24 ? 'le ' + esc(cfg.off.map(x => CP_DAYS[x].toLowerCase()).join(', ')) : 'la ' + esc(cfg.off.map(cpFrNight).join(', '))}.` : ''}</p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-tbl cpfr-tbl"><tbody>${rows.join('')}</tbody></table></div>`; }
   return `<p class="hint" style="margin:0 0 8px">${can ? 'Cliquez sur « Choisir un chatteur » aux heures où vous coachez : le site vous propose les chatteurs en shift à cette heure-là, ceux qu’il conseille en couleur. Deux chatteurs au plus par heure. Cliquez sur un prénom pour sa fiche.' : `Planning rempli par ${esc(f.name)} lui-même.`} <strong>${plural(n, 'heure', 'heures')} ce jour-là · ${plural(wkN, 'chatteur', 'chatteurs')} cette semaine.</strong></p>
     <div class="tbl-wrap" style="max-height:none"><table class="cp-tbl cpfr-tbl"><tbody>${rows.join('')}</tbody></table></div>`;
@@ -9583,7 +9594,7 @@ function cpFrDup(wk, f, d, h, o) {
   const roster = at => { const key = at.wk + '|' + at.d; if (!rmemo.has(key)) { const pw = cpPlanWeek(at.wk); rmemo.set(key, pw ? cpDayRoster(pw, at.d, R, addDaysIso(at.wk, at.d)) : new Map()); } return rmemo.get(key); };
   for (let dd = 0; dd < 7; dd++) {
     if (dd === d || (cfg.off || []).includes(dd)) continue;
-    const hours = []; for (let hh = cfg.h0 ?? CP_FR_H0; hh < (cfg.h1 ?? CP_FR_H1); hh++) hours.push(hh);
+    const hours = []; for (let hh = cfg.h0 ?? CP_FR_H0; hh < (cfg.h1 ?? CP_FR_H1); hh++) if (cpFrCoachH(cfg, hh)) hours.push(hh);
     if (hours.every(hh => cpFrPast(wk, dd, hh))) continue;
     if (hours.some(hh => (P.slots[`${dd}|${hh}`] || []).some(c => c.k === o.k))) { done.push(dd); continue; }
     let why = 'pas au planning ce jour-là', put = null;
@@ -9591,7 +9602,7 @@ function cpFrDup(wk, f, d, h, o) {
       if (cpFrPast(wk, dd, hh)) continue;
       const at = cpFrPlanAt(wk, dd, hh), x = roster(at).get(o.k); if (!x || !x.shifts.has(at.sh)) continue;
       if (!x.present.has(at.sh)) { why = 'absent ou remplacé ce jour-là'; continue; }
-      if ((P.slots[`${dd}|${hh}`] || []).length >= CP_FR_MAX) { why = 'heures déjà pleines ce jour-là'; continue; }
+      if ((P.slots[`${dd}|${hh}`] || []).length >= cpFrMax(cfg)) { why = 'heures déjà pleines ce jour-là'; continue; }
       put = hh; break;
     }
     if (put == null) { skip.push({dd, why}); continue; }
@@ -9627,11 +9638,11 @@ function cpFrPick(wk, fid, d, h, done) {
     const o = opts.find(x => x.k === b.dataset.k); if (!o) return;
     const P = cpFrp(wk, fid, true), key = `${d}|${h}`, cur = P.slots[key] ||= [];
     if (o.chosen) { P.slots[key] = cur.filter(c => c.k !== o.k); if (!P.slots[key].length) delete P.slots[key]; o.chosen = false; }
-    else { if (cur.length >= CP_FR_MAX) return toast(`Deux chatteurs au plus par heure : retirez-en un d’abord.`, true); cur.push({k: o.k, name: o.name, pid: o.pid, type: o.type}); o.chosen = true;
+    else { if (cur.length >= cpFrMax(cfg)) return toast(cpFrMax(cfg) > 1 ? `Deux chatteurs au plus par heure : retirez-en un d’abord.` : `Un chatteur par heure : retirez-le d’abord.`, true); cur.push({k: o.k, name: o.name, pid: o.pid, type: o.type}); o.chosen = true;
       if (cfg.dup) { const r = cpFrDup(wk, f, d, h, o); saveCoach(); close();
         return toast(`${o.name} ajouté ${r.done.length ? `sur ${r.done.length + 1} jours cette semaine` : 'à cette heure'}${r.skip.length ? ` · pas recopié ${r.skip.map(x => `${(cfg.h1 ?? CP_FR_H1) <= 24 ? CP_DAYS[x.dd].toLowerCase() : 'la ' + cpFrNight(x.dd)} (${x.why})`).join(', ')}` : ''}.`); } }
     saveCoach(); bg.querySelector('.cpfr-list').innerHTML = listHTML();
-    if (o.chosen && (P.slots[key] || []).length >= CP_FR_MAX) close();
+    if (o.chosen && (P.slots[key] || []).length >= cpFrMax(cfg)) close();
     else if (o.chosen) toast(`${o.name} ajouté à ${fmtH(h)}. Vous pouvez en choisir un 2e, ou fermer.`);
   });
   document.body.appendChild(bg); bg.querySelector('[data-a="0"]').focus();
@@ -10303,7 +10314,7 @@ function renderCoaching(main) {
   const W = coachState.weeks[wk];
   const head = `<div class="top"><h1><span class="pbadge lg coach" aria-hidden="true">★</span><span>Suivi des chatters</span></h1>
     <div class="picker viewpick"><button class="btn ghost small-btn" id="kw-prev" type="button" aria-label="Semaine précédente">‹</button>
-      <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), ...Object.keys(cpState().weeks || {}), mondayOf(isoOf(new Date())), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
+      <select id="kw-sel">${[...new Set([...Object.keys(coachState.weeks), ...Object.keys(cpState().weeks || {}), ...Object.keys(cpState().frp || {}), mondayOf(isoOf(new Date())), ...(planState.weeks[addDaysIso(mondayOf(isoOf(new Date())), 7)] ? [addDaysIso(mondayOf(isoOf(new Date())), 7)] : []), wk])].sort().reverse().map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="kw-next" type="button" aria-label="Semaine suivante">›</button></div></div>`
     + coachAsHTML() + coachModeHTML(wk);
   const mode = coachModeOf();
@@ -10712,7 +10723,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612101;
+  const APP_BUILD = 202612131;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
