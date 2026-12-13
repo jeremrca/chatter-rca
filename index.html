@@ -4932,7 +4932,7 @@ function onbShifts(o, from = onbFollowDay(o), n = 7) {
 function onbPickSup(o) {
   const G = coachGlobal(), load = {}; for (const g of Object.values(G)) load[g.sup] = (load[g.sup] || 0) + 1;
   const first = onbShifts(o, onbFollowDay(o), 1), week = onbShifts(o);
-  const opts = supList().filter(s => glFits(s, o.pf)).map(s => ({s, d1: glOverlap(s, first), w: glOverlap(s, week), sec: glSecondary(s, o.pf)})).filter(x => x.d1 + x.w > 0);
+  const opts = supList().filter(s => glFits(s, o.pf) && !cpTrainee(s)).map(s => ({s, d1: glOverlap(s, first), w: glOverlap(s, week), sec: glSecondary(s, o.pf)})).filter(x => x.d1 + x.w > 0);
   opts.sort((a, b) => a.sec - b.sec || b.d1 - a.d1 || b.w - a.w || (load[a.s.id] || 0) - (load[b.s.id] || 0));
   return opts[0] ? opts[0].s : null;
 }
@@ -5951,12 +5951,12 @@ function renderOrg(main) {
 // Liste de départ (Redes Compta, validée le 12/11/2026) : utilisée tant que personne ne l'a modifiée sur le site
 const FR_SEED = [
   {id: 'fr-carel', name: 'Carel', of: ['Carla Baby', 'Eden', 'Flavie', 'Marie', 'Steffy', 'Thaïs'], mym: ['Tia']},
-  {id: 'fr-iliane', name: 'Iliane', mym: ['Carla', 'Carla Baby', 'Charlotte', 'Chloe', 'Eden', 'Flavie', 'Marie']},
-  {id: 'fr-kenzo', name: 'Kenzo', mym: ['Amandine', 'Candice', 'Steffy', 'Thais']}
+  {id: 'fr-iliane', name: 'Iliane', mym: ['Carla', 'Carla Baby', 'Charlotte', 'Chloe', 'Eden', 'Flavie', 'Marie']}
 ];
 // Subs français ajoutés après coup (gardés tant que personne ne les a enregistrés via « Modifier ») : James (07/12/2026), toutes les modèles, de nuit
-// Johan (13/12/2026) : superviseuse en formation, 14h-0h heure française, off le dimanche, toutes les modèles
-const FR_ADD = {'fr-james': {name: 'James', order: 3, models: {}}, 'fr-johan': {name: 'Johan', order: 4, models: {}, email: 'zhodebrian@gmail.com'}};
+// Joan (13/12/2026) : superviseuse (planning des sups) en formation, 14h-0h heure française, off le dimanche, coach uniquement (jamais surveillante).
+// Sa grille « une heure sur deux » utilise le mécanisme des subs français (asSup) mais elle n'apparaît pas parmi eux.
+const FR_ADD = {'fr-james': {name: 'James', order: 3, models: {}}, 'fr-joan': {name: 'Joan', order: 4, models: {}, email: 'zhodebrian@gmail.com'}};
 function frSups() {
   if (planState.frSups) { const miss = Object.keys(FR_ADD).filter(id => !planState.frSups[id]); return miss.length ? {...planState.frSups, ...Object.fromEntries(miss.map(id => [id, JSON.parse(JSON.stringify(FR_ADD[id]))]))} : planState.frSups; }
   const byName = {}; for (const m of storedModels()) byName[`${m.group}|${normName(m.name)}`] = m.id;
@@ -5970,7 +5970,7 @@ function frSupHTML() {
   const edit = Sync.canDirect();
   return `<section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0">Superviseurs français · leurs modèles</h2>
       <span class="hint" style="margin:0">Ils ne suivent que ces modèles. OnlyFans et MYM sont séparés.</span></div>
-    <div class="frs">${frList().map(f => { const ids = Object.keys(f.models || {}).filter(live);
+    <div class="frs">${frList().filter(f => !(CP_FR[f.id] || {}).asSup).map(f => { const ids = Object.keys(f.models || {}).filter(live);
       const block = gid => { const g = PLAN_GROUPS.find(x => x.id === gid), l = ids.filter(id => mm[id].group === gid).sort((a, b) => mm[a].name.localeCompare(mm[b].name, 'fr'));
         return l.length ? `<div class="frs-g"><div class="frs-gh" style="--gc:${g.color}"><span></span>${gid === 'of' ? 'OnlyFans' : gid === 'mym' ? 'MYM' : 'Reveal'} <b>${l.length}</b></div><div class="frs-chips">${l.map(id => `<span class="frs-chip" style="--gc:${grp(id).color}">${esc(mm[id].name)}</span>`).join('')}</div></div>` : ''; };
       return `<article class="frs-card"><header><strong>${esc(f.name)}</strong><span class="muted">${!ids.length && CP_FR[f.id] && CP_FR[f.id].reco ? 'toutes les modèles' : plural(ids.length, 'modèle', 'modèles')}${f.email ? ` · ${esc(f.email)}` : ' · compte non relié'}</span>${edit ? `<button class="btn ghost small-btn" type="button" data-fredit="${esc(f.id)}">Modifier</button>` : ''}</header>
@@ -7974,7 +7974,7 @@ function coachBuild(wk, keepFrom, opt = {}) {
     });
   }
   // Répartition : continuité d'abord, puis heures communes + modèles attribuées + charge la plus faible
-  const sups = supList(), load = Object.fromEntries(sups.map(s => [s.id, 0]));
+  const sups = supList().filter(s => !cpTrainee(s)), load = Object.fromEntries(sups.map(s => [s.id, 0]));
   const items = Object.entries(out.items);
   const prep = items.map(([key, it]) => {
     const sh = it.plan ? coachShifts(it.plan, [curShiftWeek]) : [];
@@ -8018,7 +8018,7 @@ function coachBuild(wk, keepFrom, opt = {}) {
 // jusqu'à trouver un chatter pas encore suivi, de la bonne plateforme, qui travaille pendant les heures du superviseur.
 // Sans opts.only : chaque superviseur sous le minimum est complété jusqu'au minimum. Avec opts.only : opts.count chatters pour ce superviseur.
 function coachFill(items, ctx, opts) {
-  const cfg = coachCfg(), min = Math.min(cfg.min ?? 4, cfg.cap), sups = supList();
+  const cfg = coachCfg(), min = Math.min(cfg.min ?? 4, cfg.cap), sups = supList().filter(s => !cpTrainee(s));
   const load = Object.fromEntries(sups.map(s => [s.id, 0]));
   for (const it of Object.values(items)) if (it.sup && load[it.sup] != null) load[it.sup]++;
   const pool = [];
@@ -9149,7 +9149,7 @@ function cpRoleTag(s, d, date) {
   const co = r.block ? [`<span class="cp-role co" title="Coaching de ${fmtH(r.block.from)} à ${fmtH(r.block.to)}">Coach ${fmtH(r.block.from)}-${fmtH(r.block.to)}</span>`] : [];
   return [...co, ...sv].join('') || '<span class="cp-role">Suivi</span>';
 }
-const cpRoleTxt = (s, d, date) => { try { const r = cpRole(s, d, date); return r.off ? 'OFF' : r.block && !r.surv.length ? 'coach' : r.surv.length && !r.block ? 'surveillant' : r.block ? 'coach + surveillant' : 'suivi'; } catch { return ''; } };
+const cpRoleTxt = (s, d, date) => { try { const r = cpRole(s, d, date); return r.off ? 'OFF' : r.train ? 'formation' : r.block && !r.surv.length ? 'coach' : r.surv.length && !r.block ? 'surveillant' : r.block ? 'coach + surveillant' : 'suivi'; } catch { return ''; } };
 const cpIsCoach = (s, wk) => [0, 1, 2, 3, 4, 5, 6].some(d => cpRole(s, d, addDaysIso(wk, d)).block);
 // Planning de la semaine (ou celle d'avant si pas encore faite)
 const cpPlanWeek = wk => planState.weeks[wk] ? wk : planState.weeks[addDaysIso(wk, -7)] ? addDaysIso(wk, -7) : null;
@@ -9288,14 +9288,17 @@ const cpEmptySlots = (wk, W) => { const day0 = isoOf(new Date()) < wk ? wk : iso
 // James (08/12/2026) : horaires qui changent, grille de 24 h tous les jours (0h → 24h du jour même, h0/h1), pas de jour off,
 // toutes les modèles, un chatteur choisi est recopié sur tous les jours de la semaine (dup), liste de conseils par catégories (reco).
 const CP_FR = {'fr-carel': {n: 5, shifts: [2, 3]}, 'fr-iliane': {n: 5, shifts: [3]}, 'fr-james': {n: 6, shifts: [0, 1, 2, 3], h0: 0, h1: 24, off: [], dup: true, reco: true},
-  // Johan : en formation, un chatteur une heure sur deux (alt), un seul par heure (max), heures impaires = formation et tâches annexes
-  'fr-johan': {n: 5, shifts: [1, 2, 3], h0: 14, h1: 24, off: [6], dup: true, reco: true, alt: true, max: 1}};
+  // Joan : sup en formation, un chatteur une heure sur deux (alt), un seul par heure (max), heures impaires = formation et tâches annexes ;
+  // asSup : elle est dans le planning des sups (pas dans les subs français), sa grille s'affiche dans « Planning d'un sup »
+  'fr-joan': {n: 5, shifts: [1, 2, 3], h0: 14, h1: 24, off: [6], dup: true, reco: true, alt: true, max: 1, asSup: true}};
 // Heure de coaching d'une grille « une heure sur deux » (les autres : formation, tâches annexes)
 const cpFrCoachH = (cfg, h) => !cfg.alt || (h - (cfg.h0 ?? CP_FR_H0)) % 2 === 0;
 const cpFrMax = cfg => cfg.max || CP_FR_MAX;
 // Superviseur du planning qui est en fait un sub français en formation (même nom) : pas de blocs de coaching automatiques
 const cpTrainee = s => !!s && Object.entries(CP_FR).some(([id, c]) => c.alt && frSups()[id] && cpSameName(frSups()[id].name, s.name));
-const cpFrList = () => frList().filter(f => CP_FR[f.id]);
+const cpFrList = () => frList().filter(f => CP_FR[f.id] && !CP_FR[f.id].asSup);
+// Grille de formation d'un sup du planning (Joan) : l'entrée « asSup » du même nom
+const cpTrainFr = s => { const e = s && Object.entries(frSups()).find(([id, f]) => CP_FR[id] && CP_FR[id].asSup && cpSameName(f.name, s.name)); return e ? {id: e[0], ...e[1]} : null; };
 /* ---------- Subs français : planning fait par eux-mêmes (depuis le 03/12/2026) ----------
    Leurs horaires changent d'un jour à l'autre : ils remplissent eux-mêmes une grille de 12h à 5h du matin.
    Un clic sur une heure : la liste des chatteurs en shift à cette heure, ceux que le site conseille en couleur
@@ -9424,7 +9427,7 @@ function cpDayCalc(wk, d, np) {
   if (date >= CP_EXTRA_FROM) {
     const H = cpMemoGet('hist|' + wk, () => cpHistory(wk)), newK = new Map(news.map(x => [x.k, x]));
     for (const s of sups) { const o = out[s.id], role = o.role; o.extra = {};
-      if (role.off || !role.sh || (role.surv.length && !(role.blocks || []).length)) continue;
+      if (role.off || role.train || !role.sh || (role.surv.length && !(role.blocks || []).length)) continue;
       const pf = W.sups[s.id].pf;
       for (let h = Math.floor(role.sh.start); h < Math.ceil(role.sh.end); h++) {
         const hh = ((h % 24) + 24) % 24; if (h < 4) continue;
@@ -9559,7 +9562,7 @@ function cpExHTML(wk, d) {
 }
 // Planning de coaching d'un sub français pour un jour : une heure par chatteur, pendant le shift du chatteur (pas de dispatch ni de mise en place)
 const CP_FR_START = {2: 17, 3: 23};
-const cpFrCan = f => coachDir() || !!(myFr() && f && myFr().id === f.id);
+const cpFrCan = f => coachDir() || !!(myFr() && f && myFr().id === f.id) || !!(f && CP_FR[f.id] && CP_FR[f.id].asSup && mySup() && cpSameName(mySup().name, f.name));
 // Grille du jour d'un sub français : 12h → 5h, une ligne par heure, 2 chatteurs au plus
 // Catégorie d'un chatteur pour les conseils (James) : nouveau, maillon faible (D/E), très bon (S/A/B), milieu (C)
 const CP_FR_CAT = {new: 'nouveau', weak: 'maillon faible', strong: 'très bon', mid: 'milieu de tableau'};
@@ -9743,6 +9746,8 @@ function cpPageHTML(wk, frMode = false) {
     else if (frMode && !fr) body = '<section class="panel empty"><h2 style="font-size:18px">Aucun sub français configuré</h2></section>';
     else if (fr) { const F = cpFrWeek(wk)[fr.id] || {items: []};
       body = `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${FR_COLOR}"></span> Planning ${esc(fr.name)}</h2><span class="cp-role co">Coaching · sub français</span>${supSel}</div>${days}${cpFrGridHTML(wk, fr, d)}</section>${cpFicheHTML()}${F.items.length ? cpDecHTML(wk, {id: fr.id, name: fr.name}, F) : ''}`; }
+    else if (s && cpTrainFr(s)) { const tf = cpTrainFr(s), F = cpFrWeek(wk)[tf.id] || {items: []};
+      body = `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpFrGridHTML(wk, tf, d)}</section>${cpFicheHTML()}${F.items.length ? cpDecHTML(wk, {id: tf.id, name: s.name}, F) : ''}`; }
     else body = !s ? '<p class="hint">Aucun superviseur.</p>' : !visible ? `<section class="panel empty"><h2 style="font-size:18px">Pas encore de répartition validée pour la ${esc(planWeekLabel(wk))}</h2><p class="hint">La Direction fait la répartition le lundi. Votre planning apparaîtra ici dès qu’elle sera validée.</p></section>`
       : `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0"><span class="g-dot" style="background:${s.color}"></span> Planning ${esc(s.name)}</h2>${cpRoleTag(s, d, addDaysIso(wk, d))}${supSel}</div>${days}${cpSupDayHTML(wk, s, d)}
         <p class="hint" style="margin:10px 0 0">Chiffres sur les 14 derniers jours : unlock (vert dès 35 %), golden (vert dès 4 %), temps de réponse (vert sous 2 min 30, rouge au-delà de 5 min). Un chatteur absent ou en congé est remplacé pour la journée par un chatteur libre du même type.</p></section>${cpFicheHTML()}${cpDecHTML(wk, s)}`;
@@ -10736,7 +10741,7 @@ function coachSupsHTML(wk) {
   const W = coachState.weeks[wk]; if (!W) return '<div class="panel empty">Pas de liste pour cette semaine.</div>';
   coachLoadNotes();
   const items = coachEntries(W).map(([k, it]) => ({k, ...it}));
-  const rows = [...supList(), ...frList().map(f => ({...f, fr: true, color: FR_COLOR, name: `${f.name} (sub français)`}))].map(s => { const mine = items.filter(it => s.fr ? !it.sup && it.fr === s.id : it.sup === s.id); const notes = coachNotes.list.filter(n => n.week === wk && mine.some(it => it.k === n.chatter_key)).length; const v = mine.filter(it => it.verdict).length; return {s, n: mine.length, notes, v}; }).filter(r => r.n);
+  const rows = [...supList(), ...frList().map(f => ({...f, fr: true, color: FR_COLOR, name: (CP_FR[f.id] || {}).asSup ? `${f.name} (formation)` : `${f.name} (sub français)`}))].map(s => { const mine = items.filter(it => s.fr ? !it.sup && it.fr === s.id : it.sup === s.id); const notes = coachNotes.list.filter(n => n.week === wk && mine.some(it => it.k === n.chatter_key)).length; const v = mine.filter(it => it.verdict).length; return {s, n: mine.length, notes, v}; }).filter(r => r.n);
   return `<section class="panel"><h2>Les superviseurs font-ils le suivi ? · ${esc(planWeekLabel(wk))}</h2><p class="hint">Notes prises cette semaine et verdicts donnés. En rouge : aucun suivi ou verdicts manquants.</p>
     <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Superviseur</th><th class="num">Chatters</th><th class="num">Notes cette semaine</th><th class="num">Verdicts</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td><span class="g-dot" style="background:${r.s.color};display:inline-block;margin-right:6px"></span><strong>${esc(r.s.name)}</strong>${r.s.email ? '' : ' <span class="rtag hot">compte non relié</span>'}</td><td class="num">${r.n}</td><td class="num ${r.notes ? '' : 'sc-lo'}">${r.notes}</td><td class="num ${r.v === r.n ? 'sc-hi' : 'sc-lo'}">${r.v}/${r.n}${r.v === r.n ? ' donnés' : ' · ' + (r.n - r.v) + ' manquant' + (r.n - r.v > 1 ? 's' : '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucun superviseur attribué.</td></tr>'}
@@ -10783,7 +10788,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612131;
+  const APP_BUILD = 202612132;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
