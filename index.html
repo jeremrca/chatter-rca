@@ -784,6 +784,14 @@ table.dsp th,table.dsp td{text-align:left;white-space:nowrap}.dsp-h{cursor:point
 .g-sv{position:absolute;height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;box-sizing:border-box;border-radius:6px;background:color-mix(in srgb,var(--pc) 18%,transparent);border:1px solid var(--pc);border-left-width:3px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:1}
 .g-sv i{font-style:normal;font-size:9.5px;color:var(--pc);opacity:.9}.g-sv small{font-weight:500;color:#fbbf24}.g-sv.rep{border-style:dashed}.g-sv.miss{background:rgba(239,68,68,.18);border-color:var(--red);color:var(--red)}
 .g-dspm.r{transform:translateX(-100%)}.g-dspm.l{transform:none}.g-dspm b{font-size:11.5px;color:#ddd6fe}.g-dspm span{display:flex;align-items:center;gap:4px;font-weight:700}.g-dspm i{width:7px;height:7px;border-radius:2px;background:var(--pc)}.g-dspm small{font-weight:500;color:var(--faint)}
+.g-ph{position:absolute;top:0;bottom:0;width:calc(100% / 24);pointer-events:none;z-index:2}
+.g-ph.p{background:repeating-linear-gradient(135deg,rgba(250,204,21,.38) 0 4px,rgba(250,204,21,.16) 4px 8px)}.g-ph.m{background:repeating-linear-gradient(135deg,rgba(239,68,68,.42) 0 4px,rgba(239,68,68,.18) 4px 8px)}
+.g-phrow .g-ph{display:none}
+.g-shl{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px solid rgba(248,113,113,.95);z-index:3;pointer-events:none}
+.g-phrow .g-track{height:46px;background:none;border:0}.g-phrow .g-name{color:var(--muted);font-size:12px}
+.g-phl{position:absolute;top:0;transform:translateX(-50%);font-size:11px;font-weight:700;color:#fca5a5;white-space:nowrap;z-index:2}.g-phl.r{transform:translateX(-100%)}.g-phl.l{transform:none}
+.g-phb{position:absolute;top:17px;height:27px;width:calc(100% / 24);display:flex;align-items:center;justify-content:center;text-align:center;font-size:9.5px;line-height:1.05;font-weight:600;border-radius:4px;overflow:hidden}
+.g-phb.p{background:rgba(250,204,21,.22);color:#fde68a}.g-phb.m{background:rgba(239,68,68,.25);color:#fecaca}
 .g-dline{position:absolute;top:-3px;bottom:-3px;width:0;border-left:2px dashed rgba(167,139,250,.55);z-index:1}
 .g-dspb{position:absolute;top:50%;transform:translate(4px,-50%);z-index:2;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:99px;background:#1e1b2e;border:1.5px solid var(--pc);white-space:nowrap}.g-dspb.r{transform:translate(calc(-100% - 4px),-50%)}
 .pfc-dsp{display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0 4px;font-size:12px;color:var(--muted)}.pfc-dsp b{color:var(--text,#fff)}
@@ -5748,6 +5756,11 @@ function supPlanHTML() {
   const holes = [];
   for (let dd = 0; dd < 7; dd++) { let h = 0; while (h < 24) { if (!grid[dd][h]) { const s = h; while (h < 24 && !grid[dd][h]) h++; holes.push(`${PLAN_DAYS[dd]} ${s}h-${h}h`); } else h++; } }
   const ticks = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+  // Rythme de la journée (12/2026) : changement de shift à 4h, 10h, 16h, 22h ; l'heure d'avant = préparation du dispatch (jaune),
+  // l'heure du changement = mise en place des chatteurs (rouge, tous les sups au dispatch) ; puis 4 h de coaching / surveillance
+  const SH_CH = [4, 10, 16, 22];
+  const phBg = SH_CH.map(h => `<span class="g-ph p" style="left:${(h - 1) / 24 * 100}%"></span><span class="g-ph m" style="left:${h / 24 * 100}%"></span><span class="g-shl" style="left:${h / 24 * 100}%"></span>`).join('');
+  const phRow = `<div class="g-row g-phrow"><div class="g-name">Changements de shift</div><div class="g-track">${SH_CH.map(h => `<span class="g-phl${h >= 22 ? ' r' : h <= 4 ? '' : ''}" style="left:${h / 24 * 100}%">Changement de shift ${h}h</span><span class="g-phb p" style="left:${(h - 1) / 24 * 100}%" title="${h - 1}h-${h}h : préparation du dispatch (le référent et les sups préparent le shift de ${h}h)">Prépa dispatch</span><span class="g-phb m" style="left:${h / 24 * 100}%" title="${h}h-${h + 1}h : mise en place des chatteurs, tous les sups au dispatch">Mise en place</span>`).join('')}${phBg}</div></div>`;
   // Rangement du jour : chacun dans la plateforme de son shift du jour ; un superviseur OFF qui finit sa nuit de la veille suit le focus de la veille
   const dDate = addDaysIso(planUI.week || thisMonday(), d);
   const rowOf = s => { const blocks = supBlocks(s, d, dDate), own = blocks.find(b => !b.carry), carry = blocks.find(b => b.carry), leave = supOnLeave(s, dDate);
@@ -5759,7 +5772,7 @@ function supPlanHTML() {
   const pM = supCoverage('MYM').grid[d], pO = supCoverage('OF').grid[d], all = supCoverage().grid[d], allWho = supCoverage().who[d];
   const ganttRow = r => { const {s, blocks, off} = r;
     return `<div class="g-row" style="--pc:${pfOf(r.key).color}"><div class="g-name"><span class="g-dot" style="background:${s.color}"></span>${esc(s.name)}${cpRoleTag(s, d, dDate)}${onbFollowFor(s.id, dDate).map(o => `<span class="onb-tag" title="Attention, nouveau chatter à suivre ce jour-là (${esc(ONB_PF[o.pf] || '')} · ${esc(onbShiftsTxt(o))})">Nouveau : ${esc(o.name)}</span>`).join('')}${r.own && s.focusDays && s.focusDays[d] ? ' <span class="sfx" title="Focus différent de son focus habituel ce jour-là">ce jour</span>' : ''}</div>
-      <div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${dspActive() ? [4, 10, 16, 22].map(h => `<span class="g-dline" style="left:${h / 24 * 100}%"></span>`).join('') + DSP_PF.flatMap(([pf]) => [0, 1, 2, 3].filter(sl => dspWho(pf, sl, addDaysIso(planUI.week || thisMonday(), d)).id === s.id).map(sl => `<span class="g-dspb${dspHour(sl) >= 20 ? ' r' : ''}" style="left:${dspHour(sl) / 24 * 100}%;--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}" title="${esc(s.name)} est responsable du dispatch ${pf === 'of' ? 'OnlyFans' : 'MYM'} ${dspHour(sl)}h (réunion ${(dspHour(sl) + 23) % 24}h)">🎯 ${pf === 'of' ? 'OF' : 'MYM'} ${dspHour(sl)}h</span>`)).join('') : ''}
+      <div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${phBg}${dspActive() ? DSP_PF.flatMap(([pf]) => [0, 1, 2, 3].filter(sl => dspWho(pf, sl, addDaysIso(planUI.week || thisMonday(), d)).id === s.id).map(sl => `<span class="g-dspb${dspHour(sl) >= 20 ? ' r' : ''}" style="left:${dspHour(sl) / 24 * 100}%;--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}" title="${esc(s.name)} est responsable du dispatch ${pf === 'of' ? 'OnlyFans' : 'MYM'} ${dspHour(sl)}h (réunion ${(dspHour(sl) + 23) % 24}h)">🎯 ${pf === 'of' ? 'OF' : 'MYM'} ${dspHour(sl)}h</span>`)).join('') : ''}
         ${blocks.map(b => `<div class="g-bar ${b.carry ? 'carry' : ''}" style="left:${b.start / 24 * 100}%;width:${(b.end - b.start) / 24 * 100}%;background:${s.color};color:${textOn(s.color)};--bc:${SUP_PF[b.pf].color}" title="${esc(s.name)} · ${esc(b.label)} · ${SUP_PF[b.pf].label}">${b.end - b.start >= 2.5 ? esc(b.carry ? b.shift : b.label) : ''}</div>`).join('')}
         ${off && !blocks.length ? `<span class="g-off">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : off ? `<span class="g-off right">${r.leave ? 'CONGÉ' : 'OFF'}</span>` : ''}
         ${d === today ? `<span class="g-now" style="left:${nowH / 24 * 100}%"></span>` : ''}</div></div>`; };
@@ -5773,11 +5786,13 @@ function supPlanHTML() {
   // Ligne « Surveillance » : qui surveille MYM et OnlyFans, heure par heure (remplaçant automatique si le surveillant prévu est OFF)
   let svHoles = [], svRow = '';
   try {
-    const lane = (pf, li) => cpSvSegments(dDate, pf).map(x => {
+    // Chaque bloc de surveillance est coupé autour des heures de dispatch : les surveillants surveillent 4 h au milieu du cycle
+    const svCut = x => { const out = []; let a = null; for (let h = x.from; h < x.to; h++) { const ph = CP_DISPATCH.includes(((h % 24) + 24) % 24); if (!ph && a == null) a = h; if (ph && a != null) { out.push({...x, from: a, to: h}); a = null; } } if (a != null) out.push({...x, from: a, to: x.to}); return out; };
+    const lane = (pf, li) => cpSvSegments(dDate, pf).flatMap(x => x.sup ? svCut(x) : [x]).map(x => {
       const lbl = x.sup ? x.sup.name : 'Personne', rep = x.sup && x.kind === 'auto' && x.name && !cpSameName(x.name, x.sup.name) ? `remplace ${x.name} (${cpSvWhy(x.name, x.bd)})` : x.kind === 'ex' && x.name && x.sup && !cpSameName(x.name, x.sup.name) ? `remplace ${x.name} (exception)` : '';
       if (!x.sup) svHoles.push(`${pf === 'OF' ? 'OnlyFans' : 'MYM'} ${fmtH(x.from)}-${fmtH(x.to)}`);
       return `<div class="g-sv${x.sup ? '' : ' miss'}${rep ? ' rep' : ''}" style="top:${3 + li * 25}px;left:${x.from / 24 * 100}%;width:${(x.to - x.from) / 24 * 100}%;--pc:${SUP_PF[pf].color}" title="Surveillance ${pf === 'OF' ? 'OnlyFans' : 'MYM'} ${fmtH(x.from)}-${fmtH(x.to)} : ${esc(lbl)}${rep ? ` · ${esc(rep)}` : ''}"><i>${pf === 'OF' ? 'OF' : 'MYM'}</i>${esc(lbl)}${rep ? ` <small>↻ ${esc(rep)}</small>` : ''}</div>`; }).join('');
-    svRow = `<div class="g-row g-svrow"><div class="g-name">👁 Surveillance</div><div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${lane('MYM', 0)}${lane('OF', 1)}${d === today ? `<span class="g-now" style="left:${nowH / 24 * 100}%"></span>` : ''}</div></div>`;
+    svRow = `<div class="g-row g-svrow"><div class="g-name">👁 Surveillance</div><div class="g-track">${ticks.map(t => `<span class="g-grid" style="left:${t / 24 * 100}%"></span>`).join('')}${phBg}${lane('MYM', 0)}${lane('OF', 1)}${d === today ? `<span class="g-now" style="left:${nowH / 24 * 100}%"></span>` : ''}</div></div>`;
   } catch (e) { console.error('[Planning] Surveillance', e); }
   const extra = ['REVEAL', ''].filter(k => rows.some(r => r.own && r.own.pf === k));
   return `<div class="stack">
@@ -5787,6 +5802,7 @@ function supPlanHTML() {
       <div class="pfcs">${card('MYM')}${card('OF')}${extra.map(card).join('')}</div>
       <div class="gantt">
         <div class="g-row g-axis"><div class="g-name"></div><div class="g-track">${ticks.map(t => `<span class="g-tick" style="left:${t / 24 * 100}%">${t}h</span>`).join('')}</div></div>
+        ${phRow}
         ${dspActive() ? `<div class="g-row g-dsprow"><div class="g-name">🎯 Dispatch</div><div class="g-track">${[0, 1, 2, 3].map(sl => { const h = dspHour(sl), date = addDaysIso(planUI.week || thisMonday(), d);
           return `<div class="g-dspm${h >= 20 ? ' r' : h <= 4 ? ' l' : ''}" style="left:${h / 24 * 100}%"><b>${h}h</b>${DSP_PF.map(([pf]) => { const w = dspWho(pf, sl, date); return `<span style="--pc:${pf === 'of' ? SUP_PF.OF.color : SUP_PF.MYM.color}"><i></i>${pf === 'of' ? 'OF' : 'MYM'} ${w.sup ? esc(w.sup.name) : '<em>personne</em>'}${w.kind !== 'ref' && w.sup ? ' <small>(remplace)</small>' : ''}</span>`; }).join('')}</div>`; }).join('')}</div></div>` : ''}
         ${svRow}
@@ -5794,7 +5810,7 @@ function supPlanHTML() {
         <div class="g-sec" style="--pc:#71717a"><span>Présents par heure</span></div>
         ${covRow('MYM', pM, SUP_PF.MYM.color)}${covRow('OnlyFans', pO, SUP_PF.OF.color)}${covRow('Total', all, 'var(--muted)', allWho)}
       </div>
-      <p class="hint" style="margin:10px 0 0;font-size:12px">Chaque superviseur est rangé dans la plateforme de son shift du jour (rose : MYM, bleu : OnlyFans) ; le liseré coloré de la barre rappelle la plateforme. Les shifts de nuit (22h-8h, 16h-2h) se prolongent sur le lendemain, en barre hachurée, avec le focus du jour où ils commencent. ${d === today ? 'Le trait rouge indique l’heure actuelle.' : ''}</p>
+      <p class="hint" style="margin:10px 0 0;font-size:12px"><b style="color:#fca5a5">Changement de shift à 4h, 10h, 16h et 22h</b> (trait rouge) : l’heure d’avant, <b style="color:#fde68a">préparation du dispatch</b> (hachures jaunes) ; l’heure du changement, <b style="color:#fecaca">mise en place des chatteurs</b> (hachures rouges) : tous les sups font la même chose, au dispatch. Ensuite, 4 heures de coaching pour les coachs et de surveillance pour les surveillants. Chaque superviseur est rangé dans la plateforme de son shift du jour (rose : MYM, bleu : OnlyFans) ; le liseré coloré de la barre rappelle la plateforme. Les shifts de nuit (22h-8h, 16h-2h) se prolongent sur le lendemain, en barre hachurée, avec le focus du jour où ils commencent. ${d === today ? 'Le trait rouge indique l’heure actuelle.' : ''}</p>
     </section>
     ${frSupHTML()}
     ${dispatchHTML()}
