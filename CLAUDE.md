@@ -61,6 +61,12 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
 - **Supabase** : le CLI `supabase` est connecté. Projet du site : `cflxwuiekkoegubjbiow` (l'autre projet, `redes-compta`, n'a rien à voir).
   - Lecture : `supabase db query --remote=cflxwuiekkoegubjbiow --read-only "select …"`.
   - Écriture : même commande sans `--read-only`, **seulement après accord du propriétaire** (règle 4).
+- **Associé sans compte Supabase (Clément, depuis le 14/12/2026)** : sa clé de données est dans `.env` (ligne `RCA_DB_URL=…`, jamais commitée, jamais affichée en entier).
+  - Lecture : `supabase db query --remote="$(grep '^RCA_DB_URL=' .env | cut -d= -f2-)" --read-only -o json "select …"`.
+  - Écriture : même commande avec `--yes` à la place de `--read-only`, **seulement après accord de la personne qui travaille** (règle 4 : montrer le script d'abord).
+  - Droits de cette clé (rôle Postgres `clement`) : lire toutes les tables de `public`, ajouter et modifier des lignes ; pas de suppression, pas de création ni de modification de tables, pas de RLS.
+    Une migration qui a besoin de plus (nouvelle table, nouvelle règle) doit être exécutée par le propriétaire.
+  - Si `.env` n'a pas `RCA_DB_URL` et que `supabase login` n'est pas fait : demander la clé au propriétaire, ne rien inventer.
 - **Aperçu local sans risque** : `node .claude/apercu.mjs` fabrique `.apercu/index.html` (ignoré par git), une copie du site
   **déconnectée de Supabase** (les essais restent dans le navigateur) et vérifie la syntaxe JS (`node --check`).
   `--donnees` y charge en plus une copie en lecture seule des données de production (à demander au propriétaire).
