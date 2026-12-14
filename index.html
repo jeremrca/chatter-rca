@@ -669,7 +669,7 @@ a.stat.an-link:hover{border-color:var(--ember)}
 tr.stop-undone td{opacity:.5}
 tr.stop-undone td:first-child{text-decoration:line-through}
 .ptopt button{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:700;cursor:pointer}
-.ptopt button.on{color:var(--text);border-color:var(--ember);background:linear-gradient(90deg,rgba(224,51,106,.16),rgba(91,63,208,.12))}
+.cam-tabs button{font-size:14px}.cam-tabs .cam-glob{border-color:rgba(56,189,248,.55);color:#bae6fd;background:rgba(56,189,248,.08)}.cam-tabs .cam-glob.on{background:linear-gradient(90deg,rgba(56,189,248,.28),rgba(91,63,208,.18));border-color:#38bdf8;color:#fff}.cam-sign{font-family:'Segoe Script','Bradley Hand','Brush Script MT',cursive;font-style:italic;color:#86efac;font-size:14px;margin-top:3px;white-space:nowrap}.cw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.cw-k{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;display:flex;flex-direction:column;gap:2px}.cw-k strong{font-size:22px}.cw-k span{color:var(--muted);font-size:12.5px}.cw-k.ok strong{color:#4ade80}.cw-k.wait strong{color:#fbbf24}.cw-k.off strong{color:#a1a1aa}.cw-days{display:grid;grid-template-columns:repeat(7,minmax(88px,1fr));gap:8px;overflow-x:auto}.cw-day{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer}.cw-day:hover{border-color:rgba(255,255,255,.3)}.cw-day.on{border-color:#38bdf8;background:rgba(56,189,248,.12)}.cw-day.today{box-shadow:inset 0 -3px 0 #38bdf8}.cw-day.fut{opacity:.55}.cw-dl{font-weight:700;font-size:13px}.cw-dl small{color:var(--muted);font-weight:500}.cw-bar{height:54px;width:22px;border-radius:6px;background:rgba(255,255,255,.05);display:flex;align-items:flex-end;overflow:hidden}.cw-bar i{display:block;width:100%;background:linear-gradient(180deg,#38bdf8,#a78bfa);border-radius:6px}.cw-day strong{font-size:18px}.cw-ty{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}.cw-ty .ctype{font-size:10.5px;padding:1px 6px}.cw-cell{display:inline-block;min-width:26px;padding:2px 6px;border-radius:6px;background:rgba(56,189,248,var(--a))}.cam-wtbl tr.cw-now td{background:rgba(56,189,248,.06)}.ptopt button.on{color:var(--text);border-color:var(--ember);background:linear-gradient(90deg,rgba(224,51,106,.16),rgba(91,63,208,.12))}
 .offbar{padding:12px 16px}
 .dsh-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 @media (max-width:1100px){.dsh-g{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -2562,7 +2562,40 @@ function bindTopbar(P) {
 }
 function destroyCharts() { charts.forEach(c => { try { c.destroy(); } catch {} }); charts = []; }
 
-function render() {
+/* Redessin de la page sans perdre sa place (14/12/2026) : sur la même page, les zones qui défilent (grille du planning,
+   tableaux, gantt) gardent leur position, et un texte en cours d'écriture (feedback, note) est remis tel quel avec le curseur. */
+const RK_SCROLL = '.tbl-wrap,.pgrid-wrap,.gantt,.cov-wrap,.pp-week,.fx-list,.fxn-list,.gllist,.cpfr-list';
+const rkTextSel = 'textarea,input[type=text],input[type=search],input:not([type]),[contenteditable=true]';
+const rkVal = el => el.isContentEditable ? el.innerHTML : el.value;
+const rkKey = (el, i) => [el.tagName, el.id, el.name, ...Object.entries(el.dataset || {}).map(([k, v]) => k + '=' + v), el.placeholder || '', i].join('|');
+function rkDraftsOf(root) {
+  const out = new Map(), n = new Map();
+  root.querySelectorAll(rkTextSel).forEach(el => { const b = rkKey(el, ''), i = n.get(b) || 0; n.set(b, i + 1);
+    const v = rkVal(el), dv = el.isContentEditable ? (el.dataset.rkInit ?? '') : el.defaultValue;
+    if (v && v !== dv) out.set(rkKey(el, i), {v, focus: el === document.activeElement, a: el.selectionStart, b: el.selectionEnd}); });
+  return out;
+}
+// remote = redessin demandé par une mise à jour venue d'un autre poste : seul cas où les textes en cours sont remis
+// (après un clic « Enregistrer », la page doit au contraire repartir d'une case vide)
+function render(remote = false) {
+  const main = document.getElementById('main'), hash = location.hash, same = main && main.dataset.rkHash === hash;
+  const sc = [], drafts = same && remote === true ? rkDraftsOf(main) : new Map(), y = window.scrollY;
+  if (same) main.querySelectorAll(RK_SCROLL).forEach((el, i) => { if (el.scrollTop || el.scrollLeft) sc.push([i, el.className, el.scrollTop, el.scrollLeft]); });
+  renderPage();
+  if (!main) return;
+  // Bandeaux du haut remis tout de suite (et pas un instant après) : sinon la page saute de leur hauteur après chaque modification
+  try { const rt = route(); camsBanner(main, rt); launchBanner(main, rt); } catch (e) {}
+  main.dataset.rkHash = location.hash;
+  if (!same || location.hash !== hash) return;
+  const put = () => { const els = main.querySelectorAll(RK_SCROLL); for (const [i, c, t, l] of sc) { const el = els[i]; if (el && el.className === c) { el.scrollTop = t; el.scrollLeft = l; } } };
+  put(); requestAnimationFrame(put);
+  if (y > 0 && window.scrollY === 0) window.scrollTo(0, y);
+  if (drafts.size) { const n = new Map();
+    main.querySelectorAll(rkTextSel).forEach(el => { const b = rkKey(el, ''), i = n.get(b) || 0; n.set(b, i + 1); const d = drafts.get(rkKey(el, i)); if (!d) return;
+      if (el.isContentEditable) el.innerHTML = d.v; else if (!el.value || el.value === el.defaultValue) el.value = d.v;
+      if (d.focus) { el.focus(); try { if (d.a != null) el.setSelectionRange(d.a, d.b); } catch (e) {} } }); }
+}
+function renderPage() {
   scoringMigrate2611();
   try { goneSync(); } catch {}
   destroyCharts();
@@ -7583,7 +7616,12 @@ function camLevel(e) {
   const a = daysSince(e.date);
   return a >= c.urgent ? 3 : a >= c.red ? 2 : a >= c.orange ? 1 : 0;
 }
-const camWho = () => (Sync.email() || '').split('@')[0] || lsGet(LS_SUIVI_SUP, '') || '';
+// Signature automatique quand on coche « faite » : le prénom du sup (planning des sups ou sub français), sinon celui de la Direction
+const camWho = () => { const s = mySupReal() || myFrReal(); return s ? s.name : supPen.remote && supPen.nom ? supPen.nom : (Sync.email() || '').split('@')[0] || lsGet(LS_SUIVI_SUP, '') || ''; };
+// Anciennes signatures (début de l'adresse e-mail) : on retrouve le prénom quand on le connaît
+const camSignName = v => { const x = String(v || '').toLowerCase(); if (!x) return ''; const s = [...supList(), ...frList()].find(o => o.email && String(o.email).toLowerCase().split('@')[0] === x); return s ? s.name : v; };
+const camSignHTML = e => e.doneBy ? `<div class="cam-sign" title="Cochée « faite » par ${esc(camSignName(e.doneBy))}${e.doneAt ? ` le ${esc(fmtDateFr(e.doneAt))}` : ''}${e.doneTime ? ` à ${esc(e.doneTime)}` : ''}">✍ ${esc(camSignName(e.doneBy))}</div>` : '';
+const camNowTime = () => { const t = new Date(); return `${t.getHours()}h${String(t.getMinutes()).padStart(2, '0')}`; };
 const LS_CAMS_NOTIF = 'rca.cams.notif', LS_CAMS_NOTIFIED = 'rca.cams.notified', LS_CAMS_MORNING = 'rca.cams.morning';
 const notifSupported = () => 'Notification' in window;
 const notifOn = () => notifSupported() && Notification.permission === 'granted' && lsGet(LS_CAMS_NOTIF, false);
@@ -7617,20 +7655,37 @@ function camsBanner(main, rt) {
 }
 
 /* ---------- Page ---------- */
+// Une ligne du tableau des demandes (vue globale et vue par semaine)
+const camRowHTML = e => { const t = camType(e.type), c = camCur(e), st = e.status || 'todo', lv = camLevel(e), age = daysSince(e.date), rest = camRest(e);
+          return `<tr class="click ${st === 'cancel' ? 'cancel' : st === 'done' ? 'done' : CAM_LV[lv][1]}" data-cid="${e.id}">
+          <td class="nc"><input type="checkbox" class="cdone" data-cd="${e.id}" ${st === 'done' ? 'checked' : ''} ${st === 'cancel' ? 'disabled' : ''} aria-label="Marquer comme faite" title="${st === 'done' ? 'Décocher pour remettre en attente' : 'Cocher quand elle est faite'}"></td>
+          <td>${st === 'todo' ? `<span class="age-b ${CAM_LV[lv][1]}">${lv >= 2 ? '⚠ ' : ''}${age === 0 ? "aujourd'hui" : plural(age, 'jour', 'jours')}</span><div class="sub" style="margin:2px 0 0">${CAM_LV[lv][0]}${e.due && e.due < isoOf(new Date()) ? ' · date limite passée' : ''}</div>` : '<span class="muted">—</span>'}</td>
+          <td style="white-space:nowrap">${esc(fmtDateFr(e.date))}${e.due ? `<div class="sub" style="margin:0">avant le ${esc(fmtDateFr(e.due))}</div>` : ''}</td>
+          <td><span class="ctype" style="--tc:${t[2]}">${esc(t[1])}</span></td>
+          <td><strong>${esc(modelBase(e))}</strong> ${platBadge(platOf(e))}</td>
+          <td><strong>${esc(e.chatter || '')}</strong></td>
+          <td><span class="fanc">${esc(e.fan || '')}</span>${e.fanId ? `<div class="sub" style="margin:0">${esc(e.fanId)}</div>` : ''}</td>
+          <td class="num"><strong>${camMoney(e.price, c)}</strong></td>
+          <td class="num">${+e.paid && rest === 0 ? '<span class="sc-hi">tout payé</span>' : camMoney(e.paid, c)}${rest > 0 && +e.paid ? `<div class="sub" style="margin:0">reste ${camMoney(rest, c)}</div>` : ''}</td>
+          <td style="min-width:200px;max-width:340px"><div class="creq" title="${esc(e.request || '')}">${esc(e.request || '')}</div></td>
+          <td style="white-space:nowrap">${st === 'done' ? `<span class="pill Strong">Faite${e.doneAt ? ` le ${esc(fmtDateFr(e.doneAt).slice(0, 5))}` : ''}</span>${camSignHTML(e)}` : st === 'cancel' ? '<span class="pill Critical">Annulée</span>' : `<span class="pill ${lv >= 2 ? 'Critical' : lv === 1 ? 'Warning' : 'OnTrack'}">${CAM_LV[lv][0]}</span>`}</td></tr>`; };
 const CAM_ST = [['active', 'En attente + faites'], ['todo', 'En attente'], ['done', 'Faites'], ['cancel', 'Annulées'], ['all', 'Toutes']];
 const CAM_PER = [['7', '7 derniers jours'], ['30', '30 derniers jours'], ['month', 'Ce mois'], ['all', 'Tout']];
 const CAM_DEFAULTS = {st: 'active', per: '30', type: 'all', plat: '', model: '', q: '', sort: 'urgency', dir: 1};
-Object.assign(camsUI, {tab: 'list', ...CAM_DEFAULTS});
+Object.assign(camsUI, {tab: 'week', ...CAM_DEFAULTS});
+const camTabsHTML = () => `<div class="ptopt cam-tabs" role="tablist">${[['week', '📅 Par semaine'], ['list', '🌐 Vue globale'], ['model', '💶 CA par modèle']].map(([k, l]) => `<button type="button" class="${camsUI.tab === k ? 'on' : ''} ${k === 'list' ? 'cam-glob' : ''}" data-ctab="${k}">${l}</button>`).join('')}</div>`;
+
 function camPeriodStart() { const t = isoOf(new Date()); return camsUI.per === '7' ? addDaysIso(t, -6) : camsUI.per === '30' ? addDaysIso(t, -29) : camsUI.per === 'month' ? t.slice(0, 8) + '01' : ''; }
 function renderCams(main) {
   if (camsUI.tab === 'model') return renderCamsModels(main);
+  if (camsUI.tab === 'week') return renderCamsWeek(main);
   const all = camList(), q = normName(camsUI.q), start = camPeriodStart();
   const inPeriod = e => (e.status || 'todo') === 'todo' || !start || e.date >= start;   // les demandes en attente restent toujours visibles
   const stOk = e => { const s = e.status || 'todo'; return camsUI.st === 'all' || (camsUI.st === 'active' ? s !== 'cancel' : s === camsUI.st); };
   const base = all.filter(inPeriod);
   const filt = e => stOk(e) && (camsUI.type === 'all' || (e.type || 'custom') === camsUI.type) && (!camsUI.plat || normName(platOf(e)) === normName(camsUI.plat))
     && (!camsUI.model || normName(camLabel(e)) === normName(camsUI.model))
-    && (!q || [e.chatter, e.fan, e.fanId, camLabel(e), e.request, e.doneBy].some(v => normName(v).includes(q)));
+    && (!q || [e.chatter, e.fan, e.fanId, camLabel(e), e.request, e.doneBy, camSignName(e.doneBy)].some(v => normName(v).includes(q)));
   const lvC = [0, 0, 0, 0]; for (const e of all) { const l = camLevel(e); if (l >= 0) lvC[l]++; }
   // Cartes des modèles, regroupées par plateforme
   const cards = new Map();
@@ -7654,8 +7709,9 @@ function renderCams(main) {
   main.innerHTML = `<div class="top"><h1><span class="pbadge lg cam" aria-hidden="true">●</span><span>Gestion Cam / Custom</span></h1>
       <button class="btn ghost" id="c-notif" type="button" title="Notifications de l'ordinateur ou du téléphone">${notifOn() ? '🔔 Notifications activées' : '🔕 Activer les notifications'}</button>
       <button class="btn primary" id="c-add" type="button">+ Nouvelle demande</button></div>
-    <div class="ptopt" role="tablist"><button type="button" class="on" data-ctab="list">Demandes</button><button type="button" data-ctab="model">CA par modèle</button></div>
+    ${camTabsHTML()}
     <div class="stack">
+    ${camWeeksHTML()}
     <section class="cam-lv">${CAM_LV.map(([l, c], i) => `<div class="cam-lv-i ${c}"><span class="lvdot"></span><div><strong>${lvC[i]}</strong> ${[['récente', 'récentes'], ['à faire', 'à faire'], ['en retard', 'en retard'], ['urgente', 'urgentes']][i][lvC[i] > 1 ? 1 : 0]}</div><small>${i === 0 ? `moins de ${cfg.orange} j` : i === 1 ? `${cfg.orange} à ${cfg.red - 1} j` : i === 2 ? `${cfg.red} à ${cfg.urgent - 1} j` : `${cfg.urgent} j et + ou date limite passée`}</small></div>`).join('')}</section>
     ${cards.size ? `<section class="panel"><h2 style="margin-bottom:10px">Modèles <span class="hint" style="font-weight:500">· cliquez sur une modèle pour ne voir que ses demandes</span></h2>${cardsHTML}</section>` : ''}
     <section class="panel cam-card">
@@ -7668,19 +7724,7 @@ function renderCams(main) {
         <input type="search" id="c-q" placeholder="Rechercher : fan, ID, chatteur, modèle, demande…" value="${esc(camsUI.q)}"></div>
       ${active.length ? `<div class="cam-active">Filtres actifs : ${active.map(a => `<span class="unchip" style="padding-right:10px">${esc(a)}</span>`).join('')}<button class="btn ghost" id="c-reset" type="button">Tout afficher</button></div>` : ''}
       ${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="cam-table"><thead><tr><th style="width:44px">Faite</th>${th('urgency', 'Ancienneté')}${th('date', 'Date')}<th>Type</th>${th('model', 'Modèle')}${th('chatter', 'Chatteur')}<th>Fan</th>${th('price', 'Prix', 'num')}<th class="num">Payé</th><th>Demande</th>${th('status', 'Statut')}</tr></thead><tbody>
-        ${rows.map(e => { const t = camType(e.type), c = camCur(e), st = e.status || 'todo', lv = camLevel(e), age = daysSince(e.date), rest = camRest(e);
-          return `<tr class="click ${st === 'cancel' ? 'cancel' : st === 'done' ? 'done' : CAM_LV[lv][1]}" data-cid="${e.id}">
-          <td class="nc"><input type="checkbox" class="cdone" data-cd="${e.id}" ${st === 'done' ? 'checked' : ''} ${st === 'cancel' ? 'disabled' : ''} aria-label="Marquer comme faite" title="${st === 'done' ? 'Décocher pour remettre en attente' : 'Cocher quand elle est faite'}"></td>
-          <td>${st === 'todo' ? `<span class="age-b ${CAM_LV[lv][1]}">${lv >= 2 ? '⚠ ' : ''}${age === 0 ? "aujourd'hui" : plural(age, 'jour', 'jours')}</span><div class="sub" style="margin:2px 0 0">${CAM_LV[lv][0]}${e.due && e.due < isoOf(new Date()) ? ' · date limite passée' : ''}</div>` : '<span class="muted">—</span>'}</td>
-          <td style="white-space:nowrap">${esc(fmtDateFr(e.date))}${e.due ? `<div class="sub" style="margin:0">avant le ${esc(fmtDateFr(e.due))}</div>` : ''}</td>
-          <td><span class="ctype" style="--tc:${t[2]}">${esc(t[1])}</span></td>
-          <td><strong>${esc(modelBase(e))}</strong> ${platBadge(platOf(e))}</td>
-          <td><strong>${esc(e.chatter || '')}</strong></td>
-          <td><span class="fanc">${esc(e.fan || '')}</span>${e.fanId ? `<div class="sub" style="margin:0">${esc(e.fanId)}</div>` : ''}</td>
-          <td class="num"><strong>${camMoney(e.price, c)}</strong></td>
-          <td class="num">${+e.paid && rest === 0 ? '<span class="sc-hi">tout payé</span>' : camMoney(e.paid, c)}${rest > 0 && +e.paid ? `<div class="sub" style="margin:0">reste ${camMoney(rest, c)}</div>` : ''}</td>
-          <td style="min-width:200px;max-width:340px"><div class="creq" title="${esc(e.request || '')}">${esc(e.request || '')}</div></td>
-          <td style="white-space:nowrap">${st === 'done' ? `<span class="pill Strong">Faite${e.doneAt ? ` le ${esc(fmtDateFr(e.doneAt).slice(0, 5))}` : ''}</span>${e.doneBy ? `<div class="sub" style="margin:2px 0 0">par ${esc(e.doneBy)}</div>` : ''}` : st === 'cancel' ? '<span class="pill Critical">Annulée</span>' : `<span class="pill ${lv >= 2 ? 'Critical' : lv === 1 ? 'Warning' : 'OnTrack'}">${CAM_LV[lv][0]}</span>`}</td></tr>`; }).join('')}
+        ${rows.map(camRowHTML).join('')}
       </tbody></table></div>`
       : `<div class="empty" style="padding:34px 10px"><div style="font-size:15px;color:var(--text);font-weight:600">Aucune demande ${active.length ? 'avec ces filtres' : 'sur cette période'}</div>${active.length ? '<button class="btn" id="c-reset2" type="button" style="margin-top:10px">Tout afficher</button>' : '<div class="hint" style="margin-top:4px">Ajoutez une demande avec « + Nouvelle demande ».</div>'}</div>`}
       <p class="hint" style="margin:10px 0 0;font-size:12px">Les demandes en attente restent toujours affichées, quelle que soit la période. Cliquez sur un titre de colonne pour trier, sur une ligne pour la modifier.</p>
@@ -7718,16 +7762,9 @@ function bindCams(main) {
   ['c-reset', 'c-reset2'].forEach(id => document.getElementById(id)?.addEventListener('click', () => set({...CAM_DEFAULTS})));
   const qi = document.getElementById('c-q'); let t;
   qi?.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { camsUI.q = qi.value; render(); const n = document.getElementById('c-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); });
-  main.querySelectorAll('[data-cd]').forEach(cb => {
-    cb.addEventListener('click', e => e.stopPropagation());
-    cb.addEventListener('change', () => {
-      const it = camsState.items[cb.dataset.cd];
-      if (cb.checked) { it.status = 'done'; it.doneAt = isoOf(new Date()); const w = camWho(); if (w) it.doneBy = w; } else { it.status = 'todo'; delete it.doneAt; delete it.doneBy; }
-      saveCams(); toast(cb.checked ? `Marquée comme faite (${camLabel(it)} · ${it.chatter || ''}). Elle reste visible dans la liste.` : 'Remise en attente.');
-      const y = window.scrollY; render(); window.scrollTo(0, y);
-    });
-  });
+  bindCamDone(main);
   main.querySelectorAll('tr[data-cid]').forEach(tr => tr.addEventListener('click', () => camEdit(tr.dataset.cid)));
+  main.querySelectorAll('[data-cweek]').forEach(tr => tr.addEventListener('click', () => set({tab: 'week', cweek: tr.dataset.cweek, cday: null})));
   document.getElementById('cfg-save')?.addEventListener('click', () => {
     const o = +document.getElementById('cfg-o').value, r = +document.getElementById('cfg-r').value, u = +document.getElementById('cfg-u').value;
     if (!(o >= 1 && r > o && u > r)) { document.getElementById('cfg-err').textContent = 'Les seuils doivent être croissants : orange < rouge clair < urgent.'; return; }
@@ -7736,6 +7773,81 @@ function bindCams(main) {
   document.getElementById('cfg-def')?.addEventListener('click', () => { delete camsState.cfg; saveCams(); render(); });
 }
 
+// Case « faite » : signature automatique du sup qui coche
+function bindCamDone(main) {
+  main.querySelectorAll('[data-cd]').forEach(cb => {
+    cb.addEventListener('click', e => e.stopPropagation());
+    cb.addEventListener('change', () => {
+      const it = camsState.items[cb.dataset.cd];
+      if (cb.checked) { it.status = 'done'; it.doneAt = isoOf(new Date()); it.doneTime = camNowTime(); const w = camWho(); if (w) it.doneBy = w; } else { it.status = 'todo'; delete it.doneAt; delete it.doneBy; delete it.doneTime; }
+      saveCams(); toast(cb.checked ? `Marquée comme faite (${camLabel(it)} · ${it.chatter || ''})${it.doneBy ? `, signée ${camSignName(it.doneBy)}` : ''}. Elle reste visible dans la liste.` : 'Remise en attente.');
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+  });
+}
+const CAM_DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+const camDayIdx = iso => (parseDate(iso).getDay() + 6) % 7;
+const camCA = rows => { const m = {}; for (const e of rows) { const c = camCur(e) || ''; m[c] = (m[c] || 0) + (+e.price || 0); } return Object.entries(m).filter(([, v]) => v).map(([c, v]) => camMoney(v, c)).join(' · ') || '—'; };
+// Vue globale : combien de demandes chaque semaine, jour par jour (10 dernières semaines)
+function camWeeksHTML() {
+  const all = camList().filter(e => e.status !== 'cancel' && e.date), by = new Map();
+  for (const e of all) { const w = mondayOf(e.date); const r = by.get(w) || {w, d: [0, 0, 0, 0, 0, 0, 0], n: 0, done: 0, rows: []}; r.d[camDayIdx(e.date)]++; r.n++; if (e.status === 'done') r.done++; r.rows.push(e); by.set(w, r); }
+  const list = [...by.values()].sort((a, b) => b.w.localeCompare(a.w)).slice(0, 10); if (!list.length) return '';
+  const mx = Math.max(1, ...list.flatMap(r => r.d)), thisMon = mondayOf(isoOf(new Date()));
+  return `<section class="panel cam-weeks"><h2 style="margin-bottom:4px">Semaine par semaine</h2><p class="hint" style="margin:0 0 10px">Nombre de demandes passées chaque jour (hors annulées). Cliquez sur une semaine pour l’ouvrir.</p>
+    <div class="tbl-wrap" style="max-height:none"><table class="cam-wtbl"><thead><tr><th>Semaine</th>${CAM_DAYS.map(d => `<th class="num">${d}</th>`).join('')}<th class="num">Total</th><th class="num">Faites</th><th class="num">En attente</th><th class="num">CA</th></tr></thead><tbody>
+    ${list.map(r => `<tr class="click ${r.w === thisMon ? 'cw-now' : ''}" data-cweek="${r.w}"><td style="white-space:nowrap"><strong>${esc(planWeekLabel(r.w))}</strong>${r.w === thisMon ? ' <span class="pill OnTrack">en cours</span>' : ''}</td>${r.d.map(n => `<td class="num"><span class="cw-cell" style="--a:${n ? (0.15 + 0.6 * n / mx).toFixed(2) : 0}">${n || '·'}</span></td>`).join('')}<td class="num"><strong>${r.n}</strong></td><td class="num sc-hi">${r.done}</td><td class="num ${r.n - r.done ? 'sc-mid' : ''}">${r.n - r.done}</td><td class="num">${camCA(r.rows)}</td></tr>`).join('')}
+    </tbody></table></div></section>`;
+}
+// Vue par semaine (vue d'ouverture) : les demandes passées dans la semaine, jour par jour
+function renderCamsWeek(main) {
+  const thisMon = mondayOf(isoOf(new Date())), wk = camsUI.cweek ||= thisMon, all = camList();
+  const weeksAvail = [...new Set([...all.filter(e => e.date).map(e => mondayOf(e.date)), thisMon, wk])].sort().reverse();
+  const inWk = all.filter(e => e.date && mondayOf(e.date) === wk), live = inWk.filter(e => e.status !== 'cancel');
+  const day = camsUI.cday ?? null, ty = camsUI.type;
+  const rows = inWk.filter(e => (day == null || camDayIdx(e.date) === day) && (ty === 'all' || (e.type || 'custom') === ty))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
+  const dc = CAM_DAYS.map((_, i) => live.filter(e => camDayIdx(e.date) === i)), mx = Math.max(1, ...dc.map(x => x.length)), today = isoOf(new Date());
+  const done = live.filter(e => e.status === 'done').length, cancel = inWk.length - live.length;
+  const older = all.filter(e => (e.status || 'todo') === 'todo' && e.date && e.date < wk).length;
+  main.innerHTML = `<div class="top"><h1><span class="pbadge lg cam" aria-hidden="true">●</span><span>Gestion Cam / Custom</span></h1>
+      <div class="picker viewpick"><button class="btn ghost small-btn" id="cw-prev" type="button" aria-label="Semaine précédente">‹</button>
+      <select id="cw-sel">${weeksAvail.map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
+      <button class="btn ghost small-btn" id="cw-next" type="button" aria-label="Semaine suivante">›</button></div>
+      <button class="btn primary" id="c-add" type="button">+ Nouvelle demande</button></div>
+    ${camTabsHTML()}
+    <div class="stack">
+    <section class="cw-kpis">
+      <div class="cw-k"><strong>${live.length}</strong><span>demande${live.length > 1 ? 's' : ''} cette semaine</span></div>
+      <div class="cw-k ok"><strong>${done}</strong><span>faite${done > 1 ? 's' : ''}</span></div>
+      <div class="cw-k wait"><strong>${live.length - done}</strong><span>en attente</span></div>
+      <div class="cw-k"><strong>${camCA(live)}</strong><span>CA des demandes</span></div>
+      ${cancel ? `<div class="cw-k off"><strong>${cancel}</strong><span>annulée${cancel > 1 ? 's' : ''}</span></div>` : ''}
+    </section>
+    ${older ? `<div class="alert warn" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span><strong>${plural(older, 'demande', 'demandes')}</strong> des semaines précédentes ${older > 1 ? 'sont' : 'est'} encore en attente.</span><button class="btn small-btn" type="button" data-ctab="list">Voir dans la vue globale</button></div>` : ''}
+    <section class="panel"><h2 style="margin-bottom:10px">Jour par jour · ${esc(planWeekLabel(wk))} <span class="hint" style="font-weight:500">· cliquez sur un jour pour ne voir que ses demandes</span></h2>
+      <div class="cw-days">${CAM_DAYS.map((l, i) => { const date = addDaysIso(wk, i), xs = dc[i], tys = {}; xs.forEach(e => { const t = e.type || 'custom'; tys[t] = (tys[t] || 0) + 1; });
+        return `<button type="button" class="cw-day ${day === i ? 'on' : ''} ${date === today ? 'today' : ''} ${date > today ? 'fut' : ''}" data-cday="${i}"><span class="cw-dl">${l} <small>${esc(fmtDateFr(date).slice(0, 5))}</small></span><span class="cw-bar"><i style="height:${Math.round(100 * xs.length / mx)}%"></i></span><strong>${xs.length}</strong><span class="cw-ty">${Object.entries(tys).map(([t, n]) => `<span class="ctype" style="--tc:${camType(t)[2]}">${camType(t)[1]} ${n}</span>`).join('')}</span></button>`; }).join('')}</div></section>
+    <section class="panel cam-card">
+      <div class="sui-bar"><div class="qrow">${[['all', 'Tous types', '#e2e8f0'], ...CAM_TYPES].map(([k, l, c]) => `<button type="button" class="qpt ${ty === k ? 'on' : ''}" data-cf="${k}" style="--tc:${c}">${l}</button>`).join('')}</div>
+        ${day != null ? `<button class="btn ghost" type="button" data-cday="${day}">Toute la semaine</button>` : ''}</div>
+      ${rows.length ? `<div class="tbl-wrap" style="max-height:none"><table class="cam-table"><thead><tr><th style="width:44px">Faite</th><th>Ancienneté</th><th>Date</th><th>Type</th><th>Modèle</th><th>Chatteur</th><th>Fan</th><th class="num">Prix</th><th class="num">Payé</th><th>Demande</th><th>Statut</th></tr></thead><tbody>
+        ${rows.map(camRowHTML).join('')}</tbody></table></div>`
+      : `<div class="empty" style="padding:30px 10px">Aucune demande ${day != null ? `le ${esc(CAM_DAYS[day].toLowerCase())}` : 'cette semaine'}${ty !== 'all' ? ' de ce type' : ''}.</div>`}
+      <p class="hint" style="margin:10px 0 0;font-size:12px">Quand vous cochez « Faite », votre prénom s’ajoute tout seul comme signature (✍). Cliquez sur une ligne pour la modifier.</p>
+    </section></div>`;
+  const goW = k => { camsUI.cweek = k; camsUI.cday = null; render(); };
+  document.getElementById('cw-prev').addEventListener('click', () => goW(addDaysIso(wk, -7)));
+  document.getElementById('cw-next').addEventListener('click', () => goW(addDaysIso(wk, 7)));
+  document.getElementById('cw-sel').addEventListener('change', e => goW(e.target.value));
+  main.querySelectorAll('[data-ctab]').forEach(b => b.addEventListener('click', () => { camsUI.tab = b.dataset.ctab; render(); }));
+  document.getElementById('c-add').addEventListener('click', () => camEdit(null));
+  main.querySelectorAll('[data-cday]').forEach(b => b.addEventListener('click', () => { camsUI.cday = camsUI.cday === +b.dataset.cday ? null : +b.dataset.cday; render(); }));
+  main.querySelectorAll('[data-cf]').forEach(b => b.addEventListener('click', () => { camsUI.type = b.dataset.cf; render(); }));
+  bindCamDone(main);
+  main.querySelectorAll('tr[data-cid]').forEach(tr => tr.addEventListener('click', () => camEdit(tr.dataset.cid)));
+  if (camsUI.flash) { const tr = main.querySelector(`tr[data-cid="${camsUI.flash}"]`); camsUI.flash = null; if (tr) { tr.classList.add('flash'); tr.scrollIntoView({block: 'center', behavior: 'smooth'}); } }
+}
 function renderCamsModels(main) {
   const wk = camsUI.week ||= mondayOf(isoOf(new Date())), thisMon = mondayOf(isoOf(new Date()));
   const all = camList();
@@ -7749,7 +7861,7 @@ function renderCamsModels(main) {
       <select id="cw-sel">${weeksAvail.map(k => `<option value="${k}" ${k === wk ? 'selected' : ''}>${esc(planWeekLabel(k))}</option>`).join('')}</select>
       <button class="btn ghost small-btn" id="cw-next" type="button" aria-label="Semaine suivante">›</button></div>
       <button class="btn primary" id="c-add" type="button">+ Nouvelle demande</button></div>
-    <div class="ptopt" role="tablist"><button type="button" data-ctab="list">Demandes</button><button type="button" class="on" data-ctab="model">CA par modèle</button></div>
+    ${camTabsHTML()}
     <div class="stack"><section class="panel"><h2>Par modèle · ${esc(planWeekLabel(wk))}</h2><p class="hint">Demandes de la semaine (hors annulées). Cliquez sur une modèle pour voir ses demandes.</p>
       ${list.length ? `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Modèle</th><th class="num">Demandes</th><th>Types</th><th class="num">Faites</th><th class="num">En attente</th><th class="num">CA</th><th class="num">Payé</th><th class="num">Reste</th></tr></thead><tbody>
       ${list.map(r => `<tr class="click" data-cm="${esc(r.model)}"><td><strong>${esc(r.base || r.model)}</strong> ${platBadge(r.plat)}</td><td class="num">${r.n}</td><td>${Object.entries(r.types).map(([t, n]) => `<span class="ctype" style="--tc:${camType(t)[2]}">${camType(t)[1]} ${n}</span>`).join(' ')}</td>
@@ -7788,6 +7900,7 @@ function camEdit(id) {
       ${f('Détail de la demande', `<textarea name="request" rows="3" placeholder="Ce que le fan demande…">${esc(cur.request || '')}</textarea>`, true)}
       ${f('Statut', `<select name="status"><option value="todo" ${cur.status === 'todo' ? 'selected' : ''}>En attente</option><option value="done" ${cur.status === 'done' ? 'selected' : ''}>Faite</option><option value="cancel" ${cur.status === 'cancel' ? 'selected' : ''}>Annulée</option></select>`)}
       ${f('À faire avant le (facultatif)', `<input type="date" name="due" value="${esc(cur.due || '')}">`)}
+      ${id && cur.status === 'done' && cur.doneBy ? `<p class="hint wide" style="margin:0">Faite${cur.doneAt ? ` le ${esc(fmtDateFr(cur.doneAt))}` : ''}${cur.doneTime ? ` à ${esc(cur.doneTime)}` : ''}, signée <span class="cam-sign" style="display:inline-block">✍ ${esc(camSignName(cur.doneBy))}</span></p>` : ''}
     </form>
     <datalist id="cd-chatter">${sug.chatter.map(v => `<option value="${esc(v)}">`).join('')}</datalist><datalist id="cd-model">${sug.model.map(v => `<option value="${esc(v)}">`).join('')}</datalist>
     <div id="c-err" class="sc-lo" style="min-height:18px;font-size:13px;margin-top:6px"></div>
@@ -7823,12 +7936,12 @@ function camEdit(id) {
     const canon = (v, list) => list.find(x => normName(x) === normName(v)) || v;
     it.model = canon(it.model, sug.model); it.chatter = canon(it.chatter, sug.chatter);
     it.at = id ? (cur.at || Date.now()) : Date.now();
-    if (it.status === 'done') { it.doneAt = cur.doneAt || isoOf(new Date()); it.doneBy = cur.doneBy || camWho() || undefined; if (!it.doneBy) delete it.doneBy; }
+    if (it.status === 'done') { it.doneAt = cur.doneAt || isoOf(new Date()); it.doneTime = cur.doneTime || (cur.doneAt ? undefined : camNowTime()); if (!it.doneTime) delete it.doneTime; it.doneBy = cur.doneBy || camWho() || undefined; if (!it.doneBy) delete it.doneBy; }
     lsSet('rca.cams.plat', it.platform);
     const newId = id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     camsState.items[newId] = it;
     // Nouvelle demande : on lève les filtres qui pourraient la cacher, puis on la fait clignoter dans la liste
-    if (!id) Object.assign(camsUI, CAM_DEFAULTS, {tab: 'list'});
+    if (!id) Object.assign(camsUI, CAM_DEFAULTS, {tab: 'week', cweek: mondayOf(it.date), cday: null});
     camsUI.flash = newId;
     saveCams(); close(); toast(id ? 'Demande mise à jour.' : 'Demande ajoutée : elle clignote dans la liste.');
     if (route().page !== 'cams') go(`${route().pid}/cams`); else render();
@@ -10850,12 +10963,16 @@ const Sync = (() => {
   const checked = new Set();   // données déjà comparées avec la base depuis l'ouverture de la page
   const dirty = new Set(meta.dirty || []);   // modifications pas encore envoyées : gardées même si la page est fermée
   let pendingRender = false;
-  new MutationObserver(() => { if (pendingRender && !document.querySelector('.modal-bg')) { pendingRender = false; const y = window.scrollY; render(); window.scrollTo(0, y); } }).observe(document.body, {childList: true});
+  // Quelqu'un écrit (feedback, note…) : la mise à jour venue d'un autre poste attend qu'il ait fini (sortie du champ ou fenêtre fermée)
+  const rkTyping = () => { const a = document.activeElement; return !!a && a.closest && !!a.closest('#main') && (a.matches(rkTextSel) || a.tagName === 'SELECT'); };
+  const flushPending = () => { if (pendingRender && !document.querySelector('.modal-bg') && !rkTyping()) { pendingRender = false; const y = window.scrollY; render(true); window.scrollTo(0, y); } };
+  new MutationObserver(flushPending).observe(document.body, {childList: true});
+  document.addEventListener('focusout', () => setTimeout(flushPending, 400));
   let busy = false, flushTimer = null, pollTimer = null, status = 'idle', lastSync = null, lastError = '', firstDone = false;
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612143;
+  const APP_BUILD = 202612144;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
@@ -10867,7 +10984,8 @@ const Sync = (() => {
     if (Date.now() - last < 120000) { banner(); return; }   // déjà rechargé il y a peu (cache du navigateur) : on demande un rechargement forcé
     const tryReload = () => {
       const a = document.activeElement;
-      if (document.querySelector('.modal-bg') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) { banner(); setTimeout(tryReload, 4000); return; }
+      const unsaved = [...document.querySelectorAll('#main textarea, .modal-bg textarea')].some(t => t.value.trim() && t.value !== t.defaultValue);
+      if (document.querySelector('.modal-bg') || unsaved || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) { banner(); setTimeout(tryReload, 4000); return; }
       try { sessionStorage.setItem('rca-reload', String(Date.now())); } catch (e) {}
       saveMeta(); location.reload();
     };
@@ -11112,7 +11230,7 @@ const Sync = (() => {
     finally { busy = false; }
     if (changed) {
       // On ne redessine pas la page pendant qu'une fenêtre de saisie est ouverte : elle sera mise à jour à sa fermeture
-      if (document.querySelector('.modal-bg')) pendingRender = true; else { const y = window.scrollY; render(); window.scrollTo(0, y); }
+      if (document.querySelector('.modal-bg') || rkTyping()) pendingRender = true; else { const y = window.scrollY; render(true); window.scrollTo(0, y); }
       if (changedBy && !first && Date.now() - lastToastAt > 20000) { lastToastAt = Date.now(); toast(`Mis à jour par ${String(changedBy).split('@')[0]}.`); }
     }
     if (dirty.size) scheduleFlush(50);
