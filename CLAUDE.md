@@ -1,6 +1,7 @@
 # Chatter RCA Grading — guide pour Claude Code (et Codex)
 
-> `AGENTS.md` est un lien vers ce fichier : Codex (ChatGPT), utilisé par Clément, suit exactement les mêmes règles. Partout où ce guide dit « Claude », lire « l'assistant ».
+> Codex (ChatGPT), utilisé par Clément sur Windows, lit d'abord `AGENTS.md`, qui renvoie ici : il suit exactement les mêmes règles. Partout où ce guide dit « Claude », lire « l'assistant ».
+> Si `AGENTS.md` change de règles, le mettre à jour en même temps que ce fichier.
 
 Site interne de **Redes Content Agency** (agence OFM) : notation des chatters OnlyFans / MYM, ASV, planning,
 primes & pénalités, cams / customs, suivi des chatters faibles. Utilisé chaque jour par le propriétaire,
@@ -65,6 +66,8 @@ la Direction et une dizaine de superviseurs. **C'est un outil de production : pr
   - Écriture : même commande sans `--read-only`, **seulement après accord du propriétaire** (règle 4).
 - **Associé sans compte Supabase (Clément, depuis le 14/12/2026)** : sa clé de données est dans `.env` (ligne `RCA_DB_URL=…`, jamais commitée, jamais affichée en entier).
   - Lecture : `supabase db query --remote="$(grep '^RCA_DB_URL=' .env | cut -d= -f2-)" --read-only -o json "select …"`.
+    Sur Windows (PowerShell) : `$u = (Get-Content .env | Select-String '^RCA_DB_URL=').Line.Substring(11); npx supabase db query --remote=$u --read-only -o json "select …"`.
+    Sur Windows, l'aperçu local se sert avec `python -m http.server 8765 --bind 127.0.0.1 --directory .apercu`.
   - Écriture : même commande avec `--yes` à la place de `--read-only`, **seulement après accord de la personne qui travaille** (règle 4 : montrer le script d'abord).
   - Droits de cette clé (rôle Postgres `clement`) : lire toutes les tables de `public`, ajouter et modifier des lignes ; pas de suppression, pas de création ni de modification de tables, pas de RLS.
     Une migration qui a besoin de plus (nouvelle table, nouvelle règle) doit être exécutée par le propriétaire.
