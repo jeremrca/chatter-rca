@@ -9392,7 +9392,7 @@ function cpBuild(wk, existing) {
   const isC = (c, p) => p.cont === c.s.id && !contUsed.has(c.s.id);
   const fits = (c, p) => p.shift === c.shift && (!c.pf || p.pf.has(c.pf) || (c.also && p.pf.has(c.also)));
   const cands = (c, type) => [...pool.values()].filter(p => !used.has(p.k) && !p.block && (type ? p.type === type : p.type) && fits(c, p) && (!p.cont || isC(c, p)))
-    .sort((a, b) => b.focus - a.focus || isC(c, b) - isC(c, a) || (isC(c, a) && isC(c, b) ? gainOf(b.k) - gainOf(a.k) : 0) || (b.pf.has(c.pf) - a.pf.has(c.pf)) || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
+    .sort((a, b) => (b.pf.has(c.pf) - a.pf.has(c.pf)) || b.focus - a.focus || isC(c, b) - isC(c, a) || (isC(c, a) && isC(c, b) ? gainOf(b.k) - gainOf(a.k) : 0) || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
   // Les 1ers blocs d'abord, et parmi eux les coachs qui ont le moins de candidats
   let altNext = false; // false : prochaine place = maillon faible
   const order = coaches.slice().sort((a, b) => b.main - a.main || cands(a, 'top').length + cands(a, 'weak').length - cands(b, 'top').length - cands(b, 'weak').length);
@@ -9640,8 +9640,8 @@ function cpRepartHTML(wk) {
   for (const [sid, S] of [...Object.entries(W.sups || {}), ...Object.entries(cpFrWeek(wk))]) for (const it of cpItemsOn(S, isoOf(new Date()) < wk ? wk : isoOf(new Date()))) assigned.set(it.k, sid);
   const alt = wk >= CP_ALT_FROM, F = CP_FOCUS[wk];
   const sel = (c, i, it, type) => { const opts = [...pool.values()].filter(p => (type === 'any' ? p.type : p.type === type) && p.shift === c.shift && (!c.pf || p.pf.has(c.pf) || (c.also && p.pf.has(c.also))) && (!assigned.has(p.k) || (it && p.k === it.k)))
-      .sort((a, b) => !!a.block - !!b.block || b.focus - a.focus || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
-    return `<select data-cps="${esc(c.s.id)}" data-csh="${c.shift}" data-cpi="${i}" data-cpt="${type}"><option value="">— aucun —</option>${opts.map(p => `<option value="${esc(p.k)}" ${it && it.k === p.k ? 'selected' : ''}>${p.focus ? '★ ' : ''}${esc(p.name)} · ${p.perf.grade}${type === 'any' ? (p.type === 'weak' ? ' faible' : ' haut') : ''} · ${p.wait >= 99 ? 'jamais coaché' : `${p.wait} sem.`}${p.cont ? ' · en progression' : ''}${p.block ? ` (${p.block})` : ''}</option>`).join('')}</select>`; };
+      .sort((a, b) => !!a.block - !!b.block || (c.pf ? b.pf.has(c.pf) - a.pf.has(c.pf) : 0) || b.focus - a.focus || b.prio - a.prio || (type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note));
+    return `<select data-cps="${esc(c.s.id)}" data-csh="${c.shift}" data-cpi="${i}" data-cpt="${type}"><option value="">— aucun —</option>${opts.map(p => `<option value="${esc(p.k)}" ${it && it.k === p.k ? 'selected' : ''}>${p.focus ? '★ ' : ''}${esc(p.name)} · ${p.perf.grade}${type === 'any' ? (p.type === 'weak' ? ' faible' : ' haut') : ''} · ${p.wait >= 99 ? 'jamais coaché' : `${p.wait} sem.`}${p.cont ? ' · en progression' : ''}${c.pf && !p.pf.has(c.pf) ? ` · ${[...p.pf][0] === 'of' ? 'OF' : 'MYM'} (2e plateforme)` : ''}${p.block ? ` (${p.block})` : ''}</option>`).join('')}</select>`; };
   const shTxt = c => `${PLAN_SHIFTS[c.shift].replace(/ /g, '')}${c.dd ? ' (lendemain)' : ''}`;
   return `<section class="panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Répartition de la ${esc(planWeekLabel(wk))}</h2>
       <span class="pill ${W.status === 'validated' ? 'Strong' : 'Warning'}">${W.status === 'validated' ? `Validée${W.by ? ` par ${esc(W.by)}` : ''} · visible par les sups` : 'Brouillon · pas encore visible par les sups'}</span>
@@ -10153,8 +10153,10 @@ function bindCp(main, wk) {
     const c = cpCoaches(wk).find(x => x.s.id === sid && x.shift === sh); const S = (W.sups ||= {})[sid] ||= {shift: c ? c.shift : 1, dd: c ? c.dd : 0, pf: c ? c.pf : '', items: []};
     const act = cpItemsOn(S, today).filter(x => (type === 'any' || x.type === type) && cpItShift(S, x) === sh), old = type === 'any' ? act[i] : type === 'weak' ? act[0] : act[i - 1];
     const started = today > wk;
-    if (old) { if (started) old.to = today; else S.items = S.items.filter(x => x !== old); }
-    const k = sl.value; if (k) { const p = cpPool(wk).pool.get(k); const H = cpHistory(wk); S.items.push({k, name: p ? p.name : k, type: type === 'any' ? (p && p.type) || 'top' : type, shift: sh, pid: p ? (p.pf.has(S.pf) ? S.pf : [...p.pf][0]) : S.pf, why: `choisi à la main · ${cpWhy(H, k, wk)}`, ...(started ? {from: today} : {})}); }
+    let at = old ? S.items.indexOf(old) : -1;
+    if (old) { if (started) { old.to = today; at++; } else S.items = S.items.filter(x => x !== old); }
+    const k = sl.value; if (k) { const p = cpPool(wk).pool.get(k); const H = cpHistory(wk); const nw = {k, name: p ? p.name : k, type: type === 'any' ? (p && p.type) || 'top' : type, shift: sh, pid: p ? (p.pf.has(S.pf) ? S.pf : [...p.pf][0]) : S.pf, why: `choisi à la main · ${cpWhy(H, k, wk)}`, ...(started ? {from: today} : {})};
+      if (at >= 0) S.items.splice(at, 0, nw); else S.items.push(nw); }
     saveCoach(); rr();
   }));
   main.querySelectorAll('[data-cpf]').forEach(sl => sl.addEventListener('change', () => {
@@ -10169,12 +10171,18 @@ function bindCp(main, wk) {
     const [sid, k] = b.dataset.cpstop.split('|'), W = cpWeek(wk), S = W.sups[sid], today = isoOf(new Date()) < wk ? wk : isoOf(new Date());
     const it = cpItemsOn(S, today).find(x => x.k === k); if (!it) return;
     if (!(await modal('Stopper et remplacer', `<p>Arrêter le coaching de <strong>${esc(it.name)}</strong> à partir d’aujourd’hui ? Il est remplacé par le meilleur candidat libre du même type (${it.type === 'weak' ? 'maillon faible' : 'haut de tableau'}).</p>`, 'Stopper et remplacer'))) return;
-    it.to = today;
-    const sh = cpItShift(S, it), {pool, H} = cpPool(wk), c = cpCoaches(wk).find(x => x.s.id === sid && x.shift === sh), used = new Set(Object.values(W.sups).flatMap(x => cpItemsOn(x, today).map(y => y.k)));
-    const p = [...pool.values()].filter(x => !used.has(x.k) && !x.block && x.type === it.type && c && x.shift === c.shift && (!c.pf || x.pf.has(c.pf) || (c.also && x.pf.has(c.also))))
-      .sort((a, b) => b.prio - a.prio || (it.type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note))[0];
-    if (p) S.items.push({k: p.k, name: p.name, type: it.type, shift: sh, pid: p.pf.has(S.pf) ? S.pf : [...p.pf][0], why: `remplace ${it.name} · ${cpWhy(H, p.k, wk)}`, from: today});
-    saveCoach(); toast(p ? `${it.name} arrêté · ${p.name} le remplace.` : `${it.name} arrêté · aucun remplaçant libre sur ce créneau.`, !p); rr();
+    // Correctif 14/12/2026 : le chatteur arrêté n'était plus compté comme « pris » et revenait aussitôt comme son propre remplaçant
+    // (seul l'ordre de la liste changeait). On écarte lui-même, les chatteurs arrêtés aujourd'hui et ceux des subs français.
+    const used = new Set([...Object.values(W.sups).flatMap(x => cpItemsOn(x, today).map(y => y.k)), ...Object.values(W.sups).flatMap(x => (x.items || []).filter(y => y.to === today).map(y => y.k)), ...Object.values(cpFrWeek(wk)).flatMap(F => (F.items || []).map(y => y.k)), it.k]);
+    const idx = S.items.indexOf(it);
+    if (today > wk) it.to = today; else S.items = S.items.filter(x => x !== it);
+    const sh = cpItShift(S, it), {pool, H} = cpPool(wk), c = cpCoaches(wk).find(x => x.s.id === sid && x.shift === sh);
+    const pfOf = c ? c.pf : S.pf;
+    const p = [...pool.values()].filter(x => !used.has(x.k) && !x.block && c && x.shift === c.shift && (!c.pf || x.pf.has(c.pf) || (c.also && x.pf.has(c.also))))
+      .sort((a, b) => (b.pf.has(pfOf) - a.pf.has(pfOf)) || (b.type === it.type) - (a.type === it.type) || b.prio - a.prio || (it.type === 'weak' ? a.perf.note - b.perf.note : b.perf.note - a.perf.note))[0];
+    if (p) { const nw = {k: p.k, name: p.name, type: p.type, shift: sh, pid: p.pf.has(pfOf) ? pfOf : [...p.pf][0], why: `remplace ${it.name} · ${cpWhy(H, p.k, wk)}`, ...(today > wk ? {from: today} : {})};
+      S.items.splice(idx < 0 ? S.items.length : today > wk ? idx + 1 : idx, 0, nw); }
+    saveCoach(); toast(p ? `${it.name} arrêté · ${p.name} le remplace.` : `${it.name} arrêté · aucun remplaçant libre sur ce créneau : choisissez-en un dans la liste de la case vide (ceux coachés la semaine dernière y sont aussi proposés).`, !p); rr();
   }));
 }
 
