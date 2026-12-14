@@ -1,4 +1,6 @@
-# Chatter RCA Grading — guide pour Claude Code
+# Chatter RCA Grading — guide pour Claude Code (et Codex)
+
+> `AGENTS.md` est un lien vers ce fichier : Codex (ChatGPT), utilisé par Clément, suit exactement les mêmes règles. Partout où ce guide dit « Claude », lire « l'assistant ».
 
 Site interne de **Redes Content Agency** (agence OFM) : notation des chatters OnlyFans / MYM, ASV, planning,
 primes & pénalités, cams / customs, suivi des chatters faibles. Utilisé chaque jour par le propriétaire,
