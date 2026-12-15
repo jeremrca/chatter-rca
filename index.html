@@ -687,6 +687,7 @@ tr.stop-undone td:first-child{text-decoration:line-through}
 .dcat-0{font-size:12px;color:var(--faint);font-style:italic}
 .dcat-w{margin-top:6px;font-size:12px;font-weight:600;color:var(--muted)}.dcat.ab .dcat-w{color:#d8b4fe}
 .unchip.rp{border-color:rgba(239,68,68,.6);background:rgba(239,68,68,.16)}
+.unchip.hs{border-style:dashed;padding-right:9px}.unchip.hs small{margin-left:5px;font-weight:500;color:var(--muted)}
 .dcat.ab .abschip{border-color:rgba(168,85,247,.5);background:rgba(168,85,247,.12);padding:3px 8px;gap:4px}.dcat.ab .abschip span{color:#d8b4fe}
 .pft{font-size:10px;font-weight:800;padding:1px 5px;border-radius:99px;margin-right:5px;line-height:1.4}
 .pft.mym{background:#22c55e;color:#062b14}.pft.of{background:#eab308;color:#2a1d02}.pft.u{border:1px dashed var(--line);color:var(--faint)}
@@ -4365,10 +4366,10 @@ function sameKey(a, b, R = nameRes()) {
 }
 function teamRoster(wk, R = nameResolver()) {
   const ign = planState.ignored || {}, roster = new Map(), extra = [];
-  const ignKeys = Object.keys(ign), ignRes = new Set(ignKeys.map(R.res));
+  const ignKeys = Object.keys(ign);
   const add = n => {
     const t = String(n || '').trim(), k = R.key(t); if (!t || !k || roster.has(k)) return;
-    if (R.known.has(k)) { if (ignRes.has(k)) return; }
+    if (R.known.has(k)) { if (ign[k]) return; }   // dans la Base chatters : écarté seulement si c'est lui qui est parti / non rappelé (avant : un ancien au prénom voisin, Fanentenana parti → Fanantenana jamais rappelé)
     else if (hasNear(ignKeys, k) || hasNear(R.known, k) || hasNear(extra, k)) return;   // prénom hors liste : on garde l'ancienne tolérance
     else extra.push(k);
     roster.set(k, t.replace(/\s+(mym|of)$/i, '').trim() || t);
@@ -4385,6 +4386,25 @@ function unplannedOn(wk, d) {
   for (const r of absReqsOnDate(addDaysIso(wk, +d))) if ((r.shifts || []).length === PLAN_SHIFTS.length) offDay.add(R.key(r.name));   // absent toute la journée
   const has = (set, k) => set.has(k) || (!R.known.has(k) && hasNear(set, k));
   return [...teamRoster(wk, R)].filter(([k]) => !has(planned, k) && !has(offDay, k)).map(([k, n]) => ({k, n})).sort((a, b) => a.n.localeCompare(b.n, 'fr'));
+}
+// Placé ce jour-là, mais pas sur un de ses shifts habituels (fiche Jours OFF / Base chatters) :
+// ex. passé de 04-10 à 10-16 dans sa fiche et encore planifié en 04-10. Placé sur au moins un de ses shifts habituels = rien à signaler. Renvoie [{k, n, s, at: [shifts où il est placé]}].
+function offShiftOn(wk, d) {
+  const W = planState.weeks[wk]; if (!W) return [];
+  const R = nameResolver(), at = new Map(), date = addDaysIso(wk, +d);
+  for (const [ck, list] of Object.entries(W.cells || {})) {
+    const [cd, cs] = ck.split('|'); if (cd !== String(d)) continue;
+    for (const e of list) [e.n, ...(e.r ? e.r.split('/') : [])].forEach(n => { const k = n && n.trim() ? R.key(n) : ''; if (k) (at.get(k) || at.set(k, new Set()).get(k)).add(+cs); });
+  }
+  const out = [];
+  for (const [k, n] of teamRoster(wk, R)) {
+    const here = at.get(k); if (!here) continue;   // pas placé du tout : déjà dans « Reste à planifier »
+    const o = Object.values(planState.dayoff || {}).find(x => rosterKey(x.name) === k);
+    if (!o || (o.days || []).includes(+d) || !Array.isArray(o.shifts) || !o.shifts.length) continue;
+    const hab = o.shifts.map(Number); if (hab.some(s => here.has(s))) continue;   // sur au moins un de ses shifts habituels : rien à signaler
+    for (const s of hab) if (!absReqFor(n, date, s)) out.push({k, n, s, at: [...here].sort()});
+  }
+  return out.sort((a, b) => a.n.localeCompare(b.n, 'fr'));
 }
 /* ---------- Départ d'un chatter : retiré de la liste Jours OFF, du rappel et des shifts à venir ---------- */
 // Shifts où il figure à partir d'une date (prévu sans remplaçant, ou remplaçant)
@@ -5232,6 +5252,8 @@ function renderPlanning(main) {
       // Reste à planifier
       const un = unplannedOn(wk, d), noRoster = !Object.keys(planState.dayoff || {}).length, U = col();
       for (const x of un) (habit(x.k) || [NS]).forEach(s => U[s].push(x));
+      // Placés ce jour-là, mais pas sur leur shift habituel (fiche changée, planning pas encore suivi)
+      const os = offShiftOn(wk, d), OS = col(); for (const x of os) OS[x.s].push(x);
       // Absences et congés
       const reqs = absReqsOnDate(date), A = col(), AW = col();
       for (const r of reqs) { const sh = (r.shifts || []).length ? r.shifts.map(Number) : Array.from({length: NS}, (_, i) => i); sh.forEach(s => A[s].push(r)); }
@@ -5244,14 +5266,16 @@ function renderPlanning(main) {
       const uChip = x => `<span class="unchip rp">${pfTags(x.n)}${esc(clean(x.n))}<button type="button" data-ign="${esc(x.k)}" data-ignn="${esc(x.n)}" title="A quitté l’agence ou ne plus le rappeler" aria-label="Retirer ${esc(x.n)}">×</button></span>`;
       const aChip = r => `<button type="button" class="abschip" ${r.conge ? `data-cgid="${r.id}" title="Congé validé"` : `data-arid="${r.id}" title="Modifier la demande"`}>${pfTags(r.name)}<strong>${esc(clean(r.name))}</strong>${r.conge ? ` <span>Congé ${esc(absDates(r))}</span>` : (r.shifts || []).length === NS ? ' <span>journée</span>' : ''}${r.status === 'wait' ? ' <span class="pill Warning">en attente</span>' : ''}${r.note ? `<em>${esc(r.note)}</em>` : ''}</button>`;
       const oChip = n => `<span class="unchip off">${pfTags(n)}${esc(clean(n))}</span>`;
-      const cell = s => { const u = U[s].sort(byName), a = A[s].sort(byName), o = O[s].sort(byName), last = s === NS;
-        return `<div class="dsh${last ? ' dsh-nr' : ''}"><div class="dsh-h"><span>${last ? 'Shift habituel non renseigné' : PLAN_SHIFTS[s]}</span>${u.length ? `<span class="dsh-n">${u.length} à placer</span>` : last ? '' : '<span class="dsh-n z">0 à placer</span>'}</div>
+      const hsChip = x => `<span class="unchip rp hs" title="Shift habituel ${esc(shiftLbl(x.s))} dans sa fiche Base chatters, mais placé ce jour-là en ${esc(x.at.map(shiftLbl).join(' + '))}. Placez-le sur ce shift, ou changez sa fiche si ce n’est plus son shift.">${pfTags(x.n)}${esc(clean(x.n))}<small>placé ${esc(x.at.map(shiftLbl).join(' + '))}</small></span>`;
+      const cell = s => { const u = U[s].sort(byName), h = OS[s], a = A[s].sort(byName), o = O[s].sort(byName), last = s === NS, nu = u.length + h.length;
+        return `<div class="dsh${last ? ' dsh-nr' : ''}"><div class="dsh-h"><span>${last ? 'Shift habituel non renseigné' : PLAN_SHIFTS[s]}</span>${nu ? `<span class="dsh-n">${nu} à placer</span>` : last ? '' : '<span class="dsh-n z">0 à placer</span>'}</div>
           ${last ? '<div class="hint" style="font-size:12px;margin:-2px 0 6px">À compléter dans Jours OFF / Base chatters.</div>' : ''}
-          <div class="dcat rp${u.length ? ' on' : ''}"><div class="dcat-t">⚠ Reste à planifier</div>${u.length ? `<div class="unplan-l">${u.map(uChip).join('')}</div>` : '<div class="dcat-0">tout est placé</div>'}</div>
+          <div class="dcat rp${nu ? ' on' : ''}"><div class="dcat-t">⚠ Reste à planifier</div>${nu ? `<div class="unplan-l">${u.map(uChip).join('')}${h.map(hsChip).join('')}</div>` : '<div class="dcat-0">tout est placé</div>'}${h.length ? `<div class="dcat-w">« placé … » : placé(e) ce jour-là sur un autre shift que celui de sa fiche.</div>` : ''}</div>
           ${last && !a.length ? '' : `<div class="dcat ab"><div class="dcat-t">Absences demandées</div>${a.length ? `<div class="unplan-l">${a.map(aChip).join('')}</div>` : '<div class="dcat-0">aucune</div>'}${AW[s] && AW[s].length ? `<div class="dcat-w">Planifié(e)s malgré leur demande : ${AW[s].map(esc).join(' · ')}</div>` : ''}</div>`}
           ${last && !o.length ? '' : `<div class="dcat of"><div class="dcat-t">OFF · ${o.length}</div>${o.length ? `<div class="unplan-l">${o.map(oChip).join('')}</div>` : '<div class="dcat-0">personne</div>'}${CL[s] && CL[s].length ? `<div class="dcat-w">Planifié(e)s sur leur jour OFF : ${CL[s].map(esc).join(' · ')}</div>` : ''}</div>`}</div>`; };
       const showNR = U[NS].length || A[NS].length || O[NS].length;
-      const head = un.length ? `<div class="dsh-top"><strong>⚠ Reste à planifier ce ${DL} · ${plural(un.length, 'chatter', 'chatters')}</strong> <span class="muted">pas OFF et sur aucun shift</span></div>`
+      const nos = new Set(os.map(x => x.k)).size;
+      const head = un.length || nos ? `<div class="dsh-top"><strong>⚠ Reste à planifier ce ${DL} · ${plural(un.length + nos, 'chatter', 'chatters')}</strong> <span class="muted">${[un.length ? `${un.length} sur aucun shift` : '', nos ? `${nos} pas sur ${nos > 1 ? 'leur' : 'son'} shift habituel` : ''].filter(Boolean).join(' · ')}</span></div>`
         : `<div class="unplan ok" style="margin-bottom:10px"><span>✓ Tous les chatters de l'équipe sont planifiés ou OFF ce ${DL}.</span>${noRoster ? ' <span class="muted">Remplissez l’onglet « Jours OFF / Base chatters » pour que toute l’équipe soit vérifiée.</span>' : ''}</div>`;
       return `<section class="panel offbar">${head}<div class="dsh-g">${Array.from({length: NS}, (_, s) => cell(s)).join('')}</div>${showNR ? cell(NS) : ''}
         <div class="dsh-lg"><span class="lg rp">Reste à planifier</span><span class="lg ab">Absence demandée</span><span class="lg of">Jour OFF</span><span style="margin-left:auto"><span class="pft mym">MYM</span> <span class="pft of">OF</span> <span class="pft u">?</span> plateforme</span></div></section>`;
@@ -6589,7 +6613,8 @@ function bindOffView() {
   ta.addEventListener('input', show);
   go.addEventListener('click', () => {
     const old = {...dayOff()}, map = document.getElementById('off-replace').checked ? (planState.dayoff = {}) : dayOff();
-    for (const x of parsed) { const k = offKey(x.name), sh = old[k] && old[k].shifts; map[k] = {name: x.name, days: x.days, ...(x.note ? {note: x.note} : {}), ...(Array.isArray(sh) ? {shifts: sh} : {})}; }
+    for (const x of parsed) { const ik = rosterKey(x.name), g = (planState.ignored || {})[ik]; if (g && !g.left) delete planState.ignored[ik];   // « Ne plus le rappeler » levé : il est de nouveau dans la liste
+      const k = offKey(x.name), sh = old[k] && old[k].shifts; map[k] = {name: x.name, days: x.days, ...(x.note ? {note: x.note} : {}), ...(Array.isArray(sh) ? {shifts: sh} : {})}; }
     savePlan(); toast(`${plural(parsed.length, 'jour OFF enregistré', 'jours OFF enregistrés')}.`); render();
   });
   const qi = document.getElementById('off-q'); let t;
