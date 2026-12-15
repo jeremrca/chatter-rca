@@ -647,6 +647,10 @@ a.stat.an-link:hover{border-color:var(--ember)}
 .stop-motif{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid currentColor}
 .stop-motif.renvoi{color:#f87171}.stop-motif.demission{color:#fbbf24}.stop-motif.abandon{color:#c084fc}
 .stop-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.wkbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.wkbar-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wkbar-nav strong{font-size:14.5px}
+.wkhist tbody tr{cursor:pointer}.wkhist tbody tr:hover{background:rgba(255,255,255,.04)}.wkhist tbody tr.on{background:rgba(99,102,241,.14)}
+.onbst{font-size:12.5px;font-weight:700;padding:4px 6px;border-radius:8px;min-width:96px}.onbst.fait{border-color:rgba(34,197,94,.7);color:#4ade80}.onbst.reporte{border-color:rgba(234,179,8,.7);color:#facc15}.onbst.absent{border-color:rgba(239,68,68,.7);color:#f87171}
+.onbst-t{font-weight:700}.onbst-t.fait{color:#4ade80}.onbst-t.reporte{color:#facc15}.onbst-t.absent{color:#f87171}
 .psw.pgm:hover{border-color:rgba(52,211,153,.6)}
 .psw.pgm .psw-b{background:linear-gradient(135deg,#34d399,#0ea5e9);color:#0b0b0f}
 .psw.pgm.on{color:#fff;border-color:#34d399;background:linear-gradient(135deg,rgba(52,211,153,.25),rgba(14,165,233,.18));box-shadow:0 0 22px rgba(52,211,153,.4),inset 0 0 14px rgba(52,211,153,.18)}
@@ -5050,19 +5054,55 @@ const onbSupName = o => { const s = o.sup && supList().find(x => x.id === o.sup)
 // Suivi « nouveau » du superviseur : le lendemain de l'onboarding
 const onbFollowFor = (supId, date) => onbList().filter(o => !onbGone(o) && o.sup === supId && o.date && onbFollowDay(o) === date);
 
+/* ---------- Vue par semaine (Onboarding, Démissions & stops) : planUI[key] = lundi affiché, ou 'all' ---------- */
+const wkPick = key => planUI[key] === 'all' ? null : planUI[key] || thisMonday();
+const wkLabel = w => `du ${parseDate(w).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'})} au ${parseDate(addDaysIso(w, 6)).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'})}`;
+function wkBarHTML(key, wk) {
+  return `<div class="wkbar"><div class="ptopt" style="margin:0"><button type="button" class="${wk ? 'on' : ''}" data-wkm="${key}|week">📅 Par semaine</button><button type="button" class="${wk ? '' : 'on'}" data-wkm="${key}|all">Tout voir</button></div>
+    ${wk ? `<div class="wkbar-nav"><button class="btn ghost" type="button" data-wkgo="${key}|-7" aria-label="Semaine précédente">◀</button><strong>Semaine ${esc(wkLabel(wk))}</strong><button class="btn ghost" type="button" data-wkgo="${key}|7" aria-label="Semaine suivante">▶</button>${wk === thisMonday() ? '<span class="pill">cette semaine</span>' : `<button class="btn ghost" type="button" data-wkgo="${key}|0">Revenir à cette semaine</button>`}</div>` : ''}</div>`;
+}
+// Tableau des 8 dernières semaines (et la suivante si elle a déjà des lignes) ; clic sur une ligne = cette semaine
+function wkHistHTML(key, wk, items, dateOf, cols) {
+  const t = thisMonday(), weeks = [], first = items.map(dateOf).filter(Boolean).sort()[0];
+  for (let i = -1; i < 8; i++) { const w = addDaysIso(t, -7 * i); if (i > 0 && (!first || addDaysIso(w, 6) < first)) break;   // pas de semaines vides d'avant la première ligne
+    const L = items.filter(x => dateOf(x) && mondayOf(dateOf(x)) === w); if (i < 0 && !L.length) continue; weeks.push([w, L]); }
+  return `<section class="panel"><h2>Semaine par semaine</h2><div class="tbl-wrap" style="max-height:none"><table class="sui-table wkhist"><thead><tr><th>Semaine</th>${cols.map(c => `<th class="num">${c[0]}</th>`).join('')}</tr></thead><tbody>
+    ${weeks.map(([w, L]) => `<tr data-wkrow="${key}|${w}" class="${w === wk ? 'on' : ''}" tabindex="0" title="Voir cette semaine"><td style="white-space:nowrap"><strong>${esc(wkLabel(w))}</strong>${w === t ? ' <span class="pill">cette semaine</span>' : ''}</td>${cols.map(c => { const n = c[1](L); return `<td class="num">${n || '<span class="muted">0</span>'}</td>`; }).join('')}</tr>`).join('')}
+  </tbody></table></div></section>`;
+}
+function bindWkBar(main) {
+  const keep = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  main.querySelectorAll('[data-wkm]').forEach(b => b.addEventListener('click', () => { const [k, m] = b.dataset.wkm.split('|'); planUI[k] = m === 'all' ? 'all' : thisMonday(); keep(); }));
+  main.querySelectorAll('[data-wkgo]').forEach(b => b.addEventListener('click', () => { const [k, n] = b.dataset.wkgo.split('|'); planUI[k] = +n ? addDaysIso(wkPick(k) || thisMonday(), +n) : thisMonday(); keep(); }));
+  main.querySelectorAll('[data-wkrow]').forEach(r => { const go = () => { const [k, w] = r.dataset.wkrow.split('|'); planUI[k] = w; render(); window.scrollTo(0, 0); }; r.addEventListener('click', go); r.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); });
+}
+// Statut d'un onboarding : choisi dans la liste (colonne « Statut »)
+const ONB_ST = [['', '—'], ['fait', 'Fait'], ['reporte', 'Reporté'], ['absent', 'Absent']];
 function onbHTML() {
   // Chatteur arrêté (« A quitté l’agence ») : retiré des listes, gardé seulement dans « Arrêtés » (replié)
   const today = isoOf(new Date()), all = onbList(), gone = all.filter(onbGone), L = all.filter(o => !onbGone(o));
   const up = L.filter(o => o.date >= addDaysIso(today, -7)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), past = L.filter(o => o.date < addDaysIso(today, -7));
   const row = o => { const st = onbGone(o) ? '<span class="pill">a quitté l’agence</span>' : o.date === today ? '<span class="pill onbp">aujourd’hui</span>' : onbFollowDay(o) === today ? '<span class="pill onbp">1er jour de suivi</span>' : o.date > today ? '<span class="pill">à venir</span>' : '';
     return `<tr data-onb="${esc(o.id)}" tabindex="0" class="onb-row"><td><span class="pc new">${esc(o.name)}</span> ${st}</td><td>${esc(ONB_PF[o.pf] || '')}</td><td>${esc(onbShiftsTxt(o))}</td><td>${o.off !== '' && o.off != null ? esc(PLAN_DAYS_LONG[+o.off]) : '—'}</td>
-      <td>${esc(fmtDayFr(o.date))}${o.time ? ` · ${esc(fmtHour(o.time))}` : ''}</td><td>${esc((ONB_APPR.find(a => a[0] === o.appr) || ['', ''])[1])}${o.note ? `<div class="sub" style="margin:2px 0 0;white-space:normal">${esc(o.note)}</div>` : ''}</td><td>${onbSupName(o) ? esc(onbSupName(o)) : '<span class="muted">à attribuer</span>'}</td></tr>`; };
-  const tbl = list => `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Chatteur</th><th>Plateforme</th><th>Shift</th><th>Jour off</th><th>Onboarding</th><th>Appréciation du test</th><th>Suivi par</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
-  return `<div class="stack">
-    <section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Onboarding des nouveaux chatteurs</h2><button class="btn primary" id="onb-add" type="button" style="margin-left:auto">+ Ajouter une nouvelle intégration</button></div>
+      <td>${esc(fmtDayFr(o.date))}${o.time ? ` · ${esc(fmtHour(o.time))}` : ''}</td><td>${esc((ONB_APPR.find(a => a[0] === o.appr) || ['', ''])[1])}${o.note ? `<div class="sub" style="margin:2px 0 0;white-space:normal">${esc(o.note)}</div>` : ''}</td><td>${onbSupName(o) ? esc(onbSupName(o)) : '<span class="muted">à attribuer</span>'}</td>
+      <td class="onb-stc"><select class="onbst ${esc(o.status || 'none')}" data-onbst="${esc(o.id)}" aria-label="Statut de l’onboarding de ${esc(o.name)}" title="${o.stBy ? `Statut mis par ${esc(o.stBy)}${o.stAt ? ` le ${esc(new Date(o.stAt).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'}))} à ${esc(new Date(o.stAt).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}))}` : ''}` : 'Statut de l’onboarding'}">${ONB_ST.map(([v, l]) => `<option value="${v}" ${(o.status || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`; };
+  const tbl = list => `<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Chatteur</th><th>Plateforme</th><th>Shift</th><th>Jour off</th><th>Onboarding</th><th>Appréciation du test</th><th>Suivi par</th><th>Statut</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+  const wk = wkPick('onbW'), stN = (L, v) => L.filter(o => (o.status || '') === v).length;
+  const head = `<section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Onboarding des nouveaux chatteurs</h2><button class="btn primary" id="onb-add" type="button" style="margin-left:auto">+ Ajouter une nouvelle intégration</button></div>
       <p class="hint" style="margin:8px 0 0">À l’enregistrement, le chatteur est ajouté automatiquement :</p>
       <ul class="hint onb-ul"><li>dans <strong>Jours OFF / Base chatters</strong>, avec son jour off et son shift ;</li><li>au <strong>planning</strong>, en <span class="pc new">vert</span>, dans la colonne BACKUP de sa plateforme, sur son shift, tous les jours sauf son off, à partir de la date de l’onboarding ;</li><li>au <strong>suivi des chatters</strong>, chez le superviseur de sa plateforme le plus présent sur son shift le lendemain. Ce superviseur le voit en vert : « Nouveau chatter à suivre ».</li></ul>
-      <p class="hint" style="margin:6px 0 0">Le jour de l’onboarding et le lendemain, un bandeau prévient toute l’équipe.</p></section>
+      <p class="hint" style="margin:6px 0 0">Le jour de l’onboarding et le lendemain, un bandeau prévient toute l’équipe. Après l’onboarding, indiquez son <strong>statut</strong> dans la dernière colonne : Fait, Reporté ou Absent.</p>
+      <div style="margin-top:12px">${wkBarHTML('onbW', wk)}</div></section>`;
+  if (wk) {
+    const W = all.filter(o => o.date && mondayOf(o.date) === wk).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    return `<div class="stack">${head}
+      <section class="panel"><div class="stop-kpis"><div class="stop-kpi"><b>${W.length}</b><small>${W.length > 1 ? 'intégrations' : 'intégration'} sur la semaine</small></div>
+        <div class="stop-kpi"><b>${stN(W, 'fait')}</b><small><span class="onbst-t fait">Fait</span></small></div><div class="stop-kpi"><b>${stN(W, 'reporte')}</b><small><span class="onbst-t reporte">Reporté</span></small></div>
+        <div class="stop-kpi"><b>${stN(W, 'absent')}</b><small><span class="onbst-t absent">Absent</span></small></div><div class="stop-kpi"><b>${W.filter(o => !o.status && o.date <= today).length}</b><small>statut à renseigner</small></div></div>
+        ${W.length ? tbl(W) : '<p class="hint" style="margin:0">Aucune intégration sur cette semaine.</p>'}</section>
+      ${wkHistHTML('onbW', wk, all, o => o.date, [['Intégrations', L => L.length], ['Fait', L => stN(L, 'fait')], ['Reporté', L => stN(L, 'reporte')], ['Absent', L => stN(L, 'absent')], ['Sans statut', L => L.filter(o => !o.status && o.date <= today).length]])}</div>`;
+  }
+  return `<div class="stack">${head}
     <section class="panel"><h2>À venir et en cours · ${up.length}</h2>${up.length ? tbl(up) : '<p class="hint" style="margin:6px 0 0">Aucune intégration prévue.</p>'}</section>
     ${past.length ? `<section class="panel"><h2>Intégrations passées · ${past.length}</h2>${tbl(past)}</section>` : ''}
     ${gone.length ? `<section class="panel"><details><summary class="hint" style="cursor:pointer;font-size:13px">Arrêtés · ${gone.length} <span>(ont quitté l’agence : plus suivis, ni comptés dans l’onglet)</span></summary><div style="margin-top:8px">${tbl(gone)}</div></details></section>` : ''}
@@ -5119,6 +5159,16 @@ function onbEdit(id) {
 function bindOnb(main) {
   main.querySelector('#onb-add')?.addEventListener('click', () => onbEdit());
   main.querySelectorAll('[data-onb]').forEach(r => { const open = () => onbEdit(r.dataset.onb); r.addEventListener('click', open); r.addEventListener('keydown', e => { if (e.key === 'Enter') open(); }); });
+  main.querySelectorAll('[data-onbst]').forEach(sel => {
+    ['click', 'keydown'].forEach(ev => sel.addEventListener(ev, e => e.stopPropagation()));   // ne pas ouvrir la fiche
+    sel.addEventListener('change', () => {
+      const o = (planState.onboard || {})[sel.dataset.onbst]; if (!o) return;
+      if (sel.value) { o.status = sel.value; o.stBy = who(Sync.email()) || 'local'; o.stAt = Date.now(); } else { delete o.status; delete o.stBy; delete o.stAt; }
+      savePlan(); toast(sel.value ? `${o.name} : ${ONB_ST.find(x => x[0] === sel.value)[1].toLowerCase()}.` : `${o.name} : statut effacé.`);
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+  });
+  bindWkBar(main);
 }
 // Bandeau : le jour de l'onboarding et le premier jour de suivi
 function onbBannerHTML() {
@@ -6339,19 +6389,25 @@ function stopMissing() {
 function stopsHTML() {
   const list = stopList(), live = list.filter(r => !r.undone), t = isoOf(new Date()), ym = t.slice(0, 7);
   const month = live.filter(r => (r.date || '').slice(0, 7) === ym), cnt = m => month.filter(r => r.motif === m).length;
-  const q = normName(planUI.stopq || ''), f = planUI.stopf || 'all';
-  const rows = list.filter(r => (f === 'all' || r.motif === f) && (!q || normName(r.name).includes(q)));
+  const q = normName(planUI.stopq || ''), f = planUI.stopf || 'all', wk = wkPick('stopW');
+  const inWk = r => !wk || (r.date && mondayOf(r.date) === wk), wl = live.filter(inWk), wc = m => wl.filter(r => r.motif === m).length;
+  const rows = list.filter(r => inWk(r) && (f === 'all' || r.motif === f) && (!q || normName(r.name).includes(q)));
   return `<div class="stack"><section class="panel">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0">Sorties des chatteurs</h2>
       <button class="btn primary" type="button" id="stop-add" style="margin-left:auto">+ Ajouter une nouvelle sortie</button></div>
     <p class="hint" style="margin:0 0 12px">Une sortie enregistrée enlève le chatteur de tout le site à partir de la date du stop : ses shifts à venir dans le planning, la liste Jours OFF / Base chatters, le rappel « Reste à planifier », le suivi et le coaching, les listes de noms (pénalités, primes, cams, congés…) et les tableaux de bord, classements et analyses d’équipe. Ses pénalités et primes passées restent enregistrées. Chaque sortie est tracée ici : qui l’a saisie et quand.</p>
     ${(() => { const miss = stopMissing(); if (!miss.length) return ''; return `<div class="stop-miss"><strong>⚠️ ${plural(miss.length, 'chatteur retiré', 'chatteurs retirés')} du site sans motif</strong> <span class="muted">(ancien bouton « Retirer » du planning). Cliquez un nom pour compléter sa sortie :</span>
       <div class="stop-miss-l">${miss.map(g => `<button type="button" class="pill" data-stopmiss="${esc(g.k)}" title="Retiré(e) le ${esc(fmtDateFr(g.left))}${g.by ? ` par ${esc(g.by)}` : ''}">${esc(g.name)} <span class="muted">${esc(fmtDateFr(g.left).replace(/\s\d{4}$/, ''))}</span></button>`).join('')}</div></div>`; })()}
-    <div class="stop-kpis">
+    <div style="margin:0 0 12px">${wkBarHTML('stopW', wk)}</div>
+    ${wk ? `<div class="stop-kpis">
+      <div class="stop-kpi"><b>${wl.length}</b><small>${wl.length > 1 ? 'sorties' : 'sortie'} sur la semaine</small></div>
+      ${Object.entries(STOP_MOTIFS).map(([k, l]) => `<div class="stop-kpi"><b>${wc(k)}</b><small><span class="stop-motif ${k}">${l}</span></small></div>`).join('')}
+      <div class="stop-kpi"><b>${month.length}</b><small>sorties en ${esc(monthLabel(ym).toLowerCase())}</small></div>
+    </div>` : `<div class="stop-kpis">
       <div class="stop-kpi"><b>${month.length}</b><small>sorties en ${esc(monthLabel(ym).toLowerCase())}</small></div>
       ${Object.entries(STOP_MOTIFS).map(([k, l]) => `<div class="stop-kpi"><b>${cnt(k)}</b><small><span class="stop-motif ${k}">${l}</span></small></div>`).join('')}
       <div class="stop-kpi"><b>${live.length}</b><small>sorties au total</small></div>
-    </div>
+    </div>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <div class="ptopt" style="margin:0">${[['all', 'Toutes'], ...Object.entries(STOP_MOTIFS)].map(([k, l]) => `<button type="button" class="${f === k ? 'on' : ''}" data-stopf="${k}">${l}</button>`).join('')}</div>
       <input type="search" id="stop-q" placeholder="Rechercher un chatteur" value="${esc(planUI.stopq || '')}" style="margin-left:auto;max-width:240px"></div>
@@ -6366,8 +6422,9 @@ function stopsHTML() {
         <td class="num">${r.n ?? 0}</td>
         <td style="white-space:nowrap"><span class="muted" style="font-size:12.5px">${esc(r.by || '—')}${r.at ? ` · ${esc(new Date(r.at).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'}))}` : ''}</span></td>
         <td class="num">${!r.undone && stopCanUndo(r) ? `<button class="btn ghost" type="button" data-stopundo="${esc(r.id)}" title="Le chatteur revient dans l’équipe (ses shifts enlevés ne sont pas remis)">Annuler le stop</button>` : ''}</td></tr>`).join('')}
-      </tbody></table></div>` : `<p class="hint" style="margin:0">${list.length ? 'Aucune sortie ne correspond à ce filtre.' : 'Aucune sortie enregistrée pour l’instant.'}</p>`}
-  </section></div>`;
+      </tbody></table></div>` : `<p class="hint" style="margin:0">${!list.length ? 'Aucune sortie enregistrée pour l’instant.' : wk && !list.some(inWk) ? 'Aucune sortie sur cette semaine.' : 'Aucune sortie ne correspond à ce filtre.'}</p>`}
+  </section>
+  ${wk ? wkHistHTML('stopW', wk, live, r => r.date, [['Sorties', L => L.length], ...Object.entries(STOP_MOTIFS).map(([k, l]) => [l, L => L.filter(r => r.motif === k).length])]) : ''}</div>`;
 }
 function bindStops(main) {
   main.querySelector('#stop-add')?.addEventListener('click', () => stopEdit());
@@ -6377,6 +6434,7 @@ function bindStops(main) {
   q?.addEventListener('input', () => { planUI.stopq = q.value; render(); const n = document.getElementById('stop-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
   main.querySelectorAll('[data-stopundo]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); stopUndo(b.dataset.stopundo); }));
   main.querySelectorAll('tr[data-stopid]').forEach(tr => tr.addEventListener('click', () => { const r = (planState.stops || {})[tr.dataset.stopid]; if (r && !r.undone) stopEdit(tr.dataset.stopid); }));
+  bindWkBar(main);
 }
 function stopEdit(id, preset) {
   const store = planState.stops ||= {}, cur = id ? {...store[id]} : {date: isoOf(new Date()), motif: '', pf: '', shift: ''};
@@ -11005,7 +11063,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612144;
+  const APP_BUILD = 202612161;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
