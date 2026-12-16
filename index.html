@@ -6629,7 +6629,7 @@ function offViewHTML() {
       <textarea id="off-paste" rows="6" placeholder="Alex&#9;Jeudi&#10;Ambinintsoa MYM&#9;Samedi&#10;Ferlin&#9;Pas de off&#9;Enchaine tous les jours"></textarea>
       <div id="off-prev" class="hint" style="margin:8px 0 0"></div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
-        <label class="check"><input type="checkbox" id="off-replace"> Remplacer toute la liste (sinon : ajout et mise à jour)</label>
+        ${Sync.canDirect() ? '<label class="check" title="Réservé aux administrateurs et à la Direction"><input type="checkbox" id="off-replace"> Remplacer toute la liste (sinon : ajout et mise à jour)</label>' : '<span class="hint" style="font-size:12.5px">Les chatters collés sont ajoutés ou mis à jour ; personne n’est retiré de la liste.</span>'}
         <button class="btn primary" id="off-apply" type="button" disabled style="margin-left:auto">Enregistrer la liste</button></div>
     </section>
     <section class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0">Base chatters · jours OFF et shifts · ${plural(list.length, 'chatter', 'chatters')}</h2>
@@ -6669,11 +6669,26 @@ function bindOffView() {
     go.disabled = !parsed.length;
   };
   ta.addEventListener('input', show);
-  go.addEventListener('click', () => {
-    const old = {...dayOff()}, map = document.getElementById('off-replace').checked ? (planState.dayoff = {}) : dayOff();
+  const apply = replace => {
+    const old = {...dayOff()}, map = replace ? (planState.dayoff = {}) : dayOff();
     for (const x of parsed) { const ik = rosterKey(x.name), g = (planState.ignored || {})[ik]; if (g && !g.left) delete planState.ignored[ik];   // « Ne plus le rappeler » levé : il est de nouveau dans la liste
       const k = offKey(x.name), sh = old[k] && old[k].shifts; map[k] = {name: x.name, days: x.days, ...(x.note ? {note: x.note} : {}), ...(Array.isArray(sh) ? {shifts: sh} : {})}; }
     savePlan(); toast(`${plural(parsed.length, 'jour OFF enregistré', 'jours OFF enregistrés')}.`); render();
+  };
+  // « Remplacer toute la liste » (admins et Direction) : on dit d'abord qui sera retiré. Le 15/12, un remplacement a vidé la base (177 → 8).
+  go.addEventListener('click', () => {
+    const replace = !!document.getElementById('off-replace')?.checked && Sync.canDirect();
+    if (!replace) return apply(false);
+    const keep = new Set(parsed.map(x => rosterKey(x.name))), out = Object.values(dayOff()).filter(o => !keep.has(rosterKey(o.name)) && !goneNow(o.name)).map(o => o.name).sort((a, b) => a.localeCompare(b, 'fr'));
+    if (!out.length) return apply(true);
+    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="offr-t" style="max-width:560px"><h3 id="offr-t">Remplacer toute la Base chatters ?</h3>
+      <p><strong class="sc-lo">${plural(out.length, 'chatter sera retiré', 'chatters seront retirés')}</strong> de la liste Jours OFF / Base chatters (ils ne sont pas dans la liste collée de ${plural(parsed.length, 'ligne', 'lignes')}). Ils disparaîtront du rappel « Reste à planifier ».</p>
+      <div class="unplan-l" style="max-height:180px;overflow:auto;margin:8px 0">${out.map(n => `<span class="unchip off">${esc(n)}</span>`).join('')}</div>
+      <p class="hint">Pour ajouter ou mettre à jour quelques chatters, décochez « Remplacer toute la liste ».</p>
+      <div class="acts"><button class="btn ghost" data-a="add" type="button" style="margin-right:auto">Ajouter et mettre à jour seulement</button><button class="btn ghost" data-a="0" type="button">Annuler</button><button class="btn danger" data-a="rep" type="button">Retirer ${out.length} et remplacer</button></div></div>`;
+    bg.addEventListener('click', e => { if (e.target === bg) return bg.remove(); const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; bg.remove(); if (a === 'add') apply(false); else if (a === 'rep') apply(true); });
+    document.body.appendChild(bg); bg.querySelector('[data-a="0"]').focus();
   });
   const qi = document.getElementById('off-q'); let t;
   qi?.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { planUI.offq = qi.value; render(); const n = document.getElementById('off-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); });
