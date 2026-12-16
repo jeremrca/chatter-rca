@@ -9807,7 +9807,7 @@ const cpFrCan = f => coachDir() || !!(myFr() && f && myFr().id === f.id) || !!(f
 // Grille du jour d'un sub français : 12h → 5h, une ligne par heure, 2 chatteurs au plus
 // Catégorie d'un chatteur pour les conseils (James) : nouveau, maillon faible (D/E), très bon (S/A/B), milieu (C)
 const CP_FR_CAT = {new: 'nouveau', weak: 'maillon faible', strong: 'très bon', mid: 'milieu de tableau'};
-function cpFrCat(k, date, perf) { if (cpNewList(date).some(o => o.k === k)) return 'new'; const g = (perf === undefined ? cpPerf(k) : perf || {}).grade; return g === 'D' || g === 'E' ? 'weak' : ['S', 'A', 'B'].includes(g) ? 'strong' : 'mid'; }
+function cpFrCat(k, date, perf) { if (cpNewList(date).some(o => o.k === k)) return 'new'; const g = ((perf === undefined ? cpPerf(k) : perf) || {}).grade; return g === 'D' || g === 'E' ? 'weak' : ['S', 'A', 'B'].includes(g) ? 'strong' : 'mid'; }
 // Bilan de la semaine d'un sub français à conseils : très bons d'un côté, nouveaux + maillons faibles de l'autre
 function cpFrMix(wk, fid) { const n = {new: 0, weak: 0, strong: 0, mid: 0}; for (const it of cpFrSlotItems(wk, fid)) n[cpFrCat(it.k, addDaysIso(wk, 6))]++; return n; }
 const cpFrNight = d => `nuit du ${CP_DAYS[d].toLowerCase()} au ${CP_DAYS[(d + 1) % 7].toLowerCase()}`;
