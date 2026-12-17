@@ -8010,6 +8010,7 @@ const CAM_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juil
 const camIsJoan = () => { const e = String(Sync.email() || '').toLowerCase(), j = FR_ADD['fr-joan']; if (e && j.email && e === j.email.toLowerCase()) return true; const s = mySupReal(); return !!(s && cpSameName(s.name, 'Joan')); };
 const camPlanCan = () => !Sync.connected() || supPen.ok || camIsJoan();
 const camWhen = e => e.planDate || e.date || '';
+const CAM_PLAN_KEYS = ['planDate', 'planTime', 'planBy', 'planAt', 'planNote', 'tags', 'reports'];
 const camTimeTxt = t => t ? String(t).replace(':', 'h') : '';
 const camTagDots = e => (e.tags || []).map(k => CAM_TAGS.find(t => t[0] === k)).filter(Boolean).map(t => `<i class="cpl-dot" style="--tc:${t[2]}" title="${esc(t[1])}"></i>`).join('');
 const camPlanChip = (e, today) => { const t = camType(e.type), st = e.status || 'todo', late = st === 'todo' && e.planDate && e.planDate < today;
@@ -8165,6 +8166,8 @@ function camEdit(id) {
     const canon = (v, list) => list.find(x => normName(x) === normName(v)) || v;
     it.model = canon(it.model, sug.model); it.chatter = canon(it.chatter, sug.chatter);
     it.at = id ? (cur.at || Date.now()) : Date.now();
+    // Le formulaire ne contient pas le planning de Joan : on garde date / heure prévues, pastilles, note interne et reports
+    if (id) CAM_PLAN_KEYS.forEach(k => { if (cur0[k] != null && cur0[k] !== '') it[k] = cur0[k]; });
     if (it.status === 'done') { it.doneAt = cur.doneAt || isoOf(new Date()); it.doneTime = cur.doneTime || (cur.doneAt ? undefined : camNowTime()); if (!it.doneTime) delete it.doneTime; it.doneBy = cur.doneBy || camWho() || undefined; if (!it.doneBy) delete it.doneBy; }
     lsSet('rca.cams.plat', it.platform);
     const newId = id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -11209,7 +11212,7 @@ const Sync = (() => {
   /* Version du site : à augmenter (AAAAMMJJ + chiffre) à chaque mise en ligne qui change la forme des données.
      Chaque enregistrement porte cette version (_app). Un onglet resté sur une version plus ancienne n'écrit plus rien
      et se recharge tout seul : il ne peut plus effacer des données qu'il ne connaît pas. */
-  const APP_BUILD = 202612163;
+  const APP_BUILD = 202612181;
   const STAMP = {coaching: () => coachState, planning: () => planState, suivi: () => suiviState, cams: () => camsState};
   let outdated = false;
   function markOutdated() {
